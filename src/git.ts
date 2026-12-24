@@ -8,13 +8,14 @@ export function run(
   input?: Buffer | string,
   env: NodeJS.ProcessEnv = {},
   cwd = process.cwd(),
+  rejectOffset = false,
 ) {
   const r = spawnSync(
     "git",
     ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
     {
       cwd,
-      env: { ...process.env, ...env },
+      env: { ...process.env, ...env, LC_ALL: "C" },
       input,
       maxBuffer: 128 * 1024 * 1024,
     },
@@ -23,6 +24,11 @@ export function run(
   if (r.status !== 0)
     throw Error(
       r.stderr.toString().trim() || "Git operation failed: " + args[0],
+    );
+  // Git can silently find a different copy of a repeated block on undo.
+  if (rejectOffset && /\(offset -?\d+ lines?\)/.test(r.stderr.toString()))
+    throw Error(
+      "Patch moved from its recorded lines. Review intervening edits before undoing.",
     );
   return r.stdout;
 }
@@ -37,7 +43,13 @@ export function setup() {
   ])
     if (process.env[k]) throw Error("Unset " + k + " first");
   process.chdir(git("rev-parse", "--show-toplevel"));
-  git("rev-parse", "--verify", "HEAD");
+  try {
+    git("rev-parse", "--verify", "HEAD");
+  } catch {
+    throw Error(
+      "Make your first Git commit before recording, or try pickit demo.",
+    );
+  }
   const dir = join(git("rev-parse", "--absolute-git-dir"), "pickit");
   mkdirSync(join(dir, "objects"), { recursive: true, mode: 0o700 });
   return dir;
@@ -74,16 +86,25 @@ export class Store {
       run(["ls-files", "--stage", "-z"]),
     );
     this.cmd("add", "-A", "--", ".");
+    if (this.cmd("ls-files", "--stage").match(/^160000 /m))
+      throw Error(
+        "Nested Git repositories are unsupported. Ignore the nested directory first.",
+      );
     return this.cmd("write-tree");
   }
   diff(a: string, b: string) {
     return this.raw([
+      "-c",
+      "core.quotePath=false",
       "diff",
       "--no-ext-diff",
       "--no-textconv",
       "--binary",
       "--full-index",
       "--no-renames",
+      "--no-relative",
+      "--diff-algorithm=myers",
+      "--inter-hunk-context=0",
       "--no-color",
       "--src-prefix=a/",
       "--dst-prefix=b/",
@@ -92,13 +113,30 @@ export class Store {
       b,
     ]);
   }
-  apply(patch: Buffer, reverse = false, live = false) {
-    const args = ["apply", "--whitespace=nowarn", ...(reverse ? ["-R"] : [])];
+  apply(patch: Buffer, reverse = false, live = false, check = false) {
+    const args = [
+      "-c",
+      "apply.ignoreWhitespace=no",
+      "apply",
+      "--whitespace=nowarn",
+      ...(reverse ? ["-R"] : []),
+    ];
     try {
       if (live) {
-        run([...args, "--check"], patch);
+        if (check) {
+          run([...args, "--check"], patch);
+          return;
+        }
         run(args, patch);
-      } else this.raw([...args, "--cached"], patch);
+      } else if (reverse || check)
+        run(
+          [...args, "--cached", "--verbose"],
+          patch,
+          this.env,
+          process.cwd(),
+          true,
+        );
+      else this.raw([...args, "--cached"], patch);
     } catch (e) {
       throw Error(
         "Conflict or missing dependency. Include earlier edits or review the current files. " +

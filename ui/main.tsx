@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useCallback } from "react";
+import { Diff, stats, Modal } from "./review.js";
+import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   GitBranch,
@@ -17,20 +18,42 @@ import {
   GitCommitHorizontal,
   Check,
   AlertTriangle,
+  Search,
+  Download,
+  Plus,
+  Square,
+  Circle,
+  Copy,
+  Layers,
+  Columns2,
+  AlignJustify,
+  ListChecks,
+  ShieldCheck,
 } from "lucide-react";
 import "./style.css";
 
 type Hunk = { key: string; text: string };
 type FileChange = { title: string; status: string; hunks: Hunk[] };
-type Turn = { id: number; label: string; start: string; files: FileChange[] };
+type Turn = {
+  outside: string[];
+  id: number;
+  label: string;
+  start: string;
+  files: FileChange[];
+};
 type Data = {
   base: string;
+  head: string;
+  name: string;
+  sessions: string[];
+  revision: string;
+  demo: boolean;
   repo: string;
   active?: Turn;
   turns: Turn[];
   backups: { action: string; date: string }[];
 };
-type Preview = { diff: string; commits: string[]; token: string };
+type Preview = { stat: string; diff: string; commits: string[]; token: string };
 const auth = location.hash.slice(1) || sessionStorage.getItem("key") || "";
 sessionStorage.setItem("key", auth);
 history.replaceState(null, "", "/");
@@ -41,73 +64,12 @@ async function api(payload: object) {
     body: JSON.stringify(payload),
   });
   const data = await res.json();
-  if (!res.ok) throw Error(data.error);
+  if (!res.ok) throw Error(data.error.replace(/^Error: /, ""));
   return data;
 }
-function stats(hunks: Hunk[]) {
-  const lines = hunks
-    .map((h) => h.text)
-    .join("\n")
-    .split("\n");
-  return (
-    <span className="stats">
-      <b>+{lines.filter((l) => l.startsWith("+")).length}</b>{" "}
-      <em>−{lines.filter((l) => l.startsWith("-")).length}</em>
-    </span>
-  );
-}
-function Diff({ text }: { text: string }) {
-  const lines = text.split("\n");
-  const match = lines[0].match(/^@@ -(\d+).*?\+(\d+)/);
-  if (!match) return <pre>{text}</pre>;
-  let left = Number(match[1]),
-    right = Number(match[2]);
-  const rows: React.ReactNode[] = [];
-  for (let i = 1; i < lines.length;) {
-    const a: string[] = [],
-      b: string[] = [];
-    while (lines[i]?.startsWith("-")) a.push(lines[i++].slice(1));
-    while (lines[i]?.startsWith("+")) b.push(lines[i++].slice(1));
-    const change = a.length + b.length > 0;
-    if (!change) {
-      const line = lines[i++];
-      if (!line) continue;
-      if (line.startsWith("\\")) {
-        rows.push(<small key={i}>{line}</small>);
-        continue;
-      }
-      a.push(line.slice(1));
-      b.push(line.slice(1));
-    }
-    for (let j = 0; j < Math.max(a.length, b.length); j++) {
-      rows.push(
-        <div className="row" key={i + "-" + j}>
-          {[a[j], b[j]].map((line, k) => (
-            <code
-              key={k ? "after" : "before"}
-              className={
-                line === undefined
-                  ? "blank"
-                  : change
-                    ? k
-                      ? "plus"
-                      : "minus"
-                    : ""
-              }
-            >
-              <i>{line !== undefined ? (k ? right++ : left++) : ""}</i>
-              <span>
-                {change && line !== undefined ? (k ? "+" : "−") : " "}
-              </span>
-              {line}
-            </code>
-          ))}
-        </div>,
-      );
-    }
-  }
-  return <div>{rows}</div>;
-}
+const keys = (t: Turn) => t.files.flatMap((f) => f.hunks.map((h) => h.key));
+const two = (id: number) => String(id).padStart(2, "0");
+const noun = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 function App() {
   const [data, set] = useState<Data>(),
     [current, open] = useState(0),
@@ -121,8 +83,32 @@ function App() {
     [backup, recover] = useState(""),
     [notice, notify] = useState(""),
     [expanded, expand] = useState(true);
-  const turn = data?.turns[current];
-  const keys = (t: Turn) => t.files.flatMap((f) => f.hunks.map((h) => h.key));
+  const [query, search] = useState(""),
+    [only, filter] = useState(false),
+    [collapsed, fold] = useState<string[]>([]),
+    [unified, layout] = useState(localStorage.layout === "unified");
+  const [label, describe] = useState(""),
+    [messages, edit] = useState<Record<number, string>>({}),
+    [squash, combine] = useState(false),
+    [subject, title] = useState(""),
+    [allow, approve] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const turn = data?.turns[current],
+    all = data?.turns ?? [];
+  const chosen = new Set(selected);
+  const turns = all.filter((t) => keys(t).some((k) => chosen.has(k)));
+  const visible = (only ? turns : all).filter((t) =>
+    [t.label, "#" + t.id, ...t.files.map((f) => f.title)].some((value) =>
+      value.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
+  );
+  const changedBase = data && data.base !== data.head;
+  const blocked = !!data?.active || !selected.length || busy;
+  function go(id: number) {
+    open(id - 1);
+    expand(true);
+    fold([]);
+  }
   function toggle(group: string[]) {
     select((prev) =>
       group.every((k) => prev.includes(k))
@@ -131,7 +117,7 @@ function App() {
     );
   }
   function box(group: string[], label: string) {
-    const count = group.filter((k) => selected.includes(k)).length;
+    const count = group.filter((k) => chosen.has(k)).length;
     return (
       <input
         aria-label={label}
@@ -150,59 +136,139 @@ function App() {
     review(undefined);
     warn("");
     notify("");
+    describe("");
+    approve(false);
+    combine(false);
+    edit({});
+    title("");
   }
-  const refresh = useCallback(async () => {
+  function clear() {
+    select([]);
+    filter(false);
+  }
+  async function refresh(force = false, latest = false) {
     try {
-      set(await api({ action: "history" }));
-      warn("");
+      const next = await api({
+        action: "history",
+        revision: force ? undefined : data?.revision,
+      });
+      if (next.unchanged) return;
+      if (data && next.name !== data.name) {
+        clear();
+        search("");
+        go(1);
+      }
+      if (
+        latest ||
+        (data?.active && !next.active && next.turns.length > all.length)
+      )
+        go(Math.max(1, next.turns.length));
+      set(next);
+      if (force) warn("");
     } catch (e) {
       warn(String(e));
     }
-  }, []);
+  }
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  useEffect(() => {
+    if (!data && !error) void refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden && !busy && !modal) void refresh();
+    }, 4000);
     function key(e: KeyboardEvent) {
-      if (busy) return;
-      if (e.key === "Escape") dialog("");
       if (
+        busy ||
         modal ||
-        (e.target instanceof HTMLInputElement && e.target.type === "text") ||
+        (e.target instanceof HTMLInputElement &&
+          e.target.type !== "checkbox") ||
         e.ctrlKey ||
-        e.metaKey
+        e.metaKey ||
+        e.altKey
       )
         return;
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInput.current?.focus();
+      }
       if (e.key === "?") dialog("Shortcuts");
-      if (e.key === "j" && data && current < data.turns.length - 1)
-        open(current + 1);
-      if (e.key === "k" && current) open(current - 1);
+      if (e.key === "j" || e.key === "k") {
+        const index = visible.findIndex((t) => t.id === turn?.id);
+        const next = visible[index + (e.key === "j" ? 1 : -1)];
+        if (next) {
+          go(next.id);
+          document
+            .getElementById("turn-" + next.id)
+            ?.scrollIntoView({ block: "nearest" });
+        }
+      }
       if (e.key === "s" && turn) toggle(keys(turn));
-      if (e.key === "e" && selected.length) dialog("Extract");
+      if (e.key === "e" && !blocked) dialog("Extract");
+      if (e.key === "d") switchLayout(!unified);
     }
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("keydown", key);
+    };
   });
-  async function submit() {
+  function switchLayout(value: boolean) {
+    layout(value);
+    localStorage.layout = value ? "unified" : "split";
+  }
+  async function submit(action = modal.toLowerCase(), value = label) {
+    if (busy) return;
     wait(true);
     warn("");
     try {
       const p = await api({
-        action: modal.toLowerCase(),
-        branch: modal === "Extract" ? branch : undefined,
-        selection: modal === "Restore" ? [backup] : selected,
+        action,
+        revision: data?.revision,
+        label: value,
+        selection: action === "restore" ? [backup] : selected,
+        branch: action === "extract" ? branch : undefined,
+        messages: action === "extract" && !squash ? messages : undefined,
+        squash: squash && action === "extract" ? subject : undefined,
+        allowSensitive: allow,
         token: preview?.token,
       });
-      if (!preview) review(p);
+      if (action === "export") {
+        const url = URL.createObjectURL(
+          new Blob([Uint8Array.from(atob(p.patch), (c) => c.charCodeAt(0))], {
+            type: "application/octet-stream",
+          }),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "pickit-" + data?.name + ".patch";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        dialog("");
+        notify(
+          "Downloaded the combined patch. Apply it against " +
+            data?.base.slice(0, 7) +
+            ".",
+        );
+      } else if (["start", "checkpoint", "new", "use"].includes(action)) {
+        dialog("");
+        await refresh(true, action === "checkpoint");
+        if (action === "checkpoint") {
+          search("");
+          filter(false);
+          notify("Turn saved. Review the changes below.");
+        }
+      } else if (!preview) review(p);
       else {
         dialog("");
         notify(
-          modal === "Extract"
-            ? "Created " + branch
-            : "Working tree updated. Backup saved.",
+          action === "extract"
+            ? "Created " +
+                branch +
+                " · " +
+                noun(p.commits.length, "commit") +
+                ". Your checkout is unchanged."
+            : "Working tree updated. Find your backup in Recovery.",
         );
-        select([]);
-        await refresh();
+        clear();
+        await refresh(true);
       }
     } catch (e) {
       warn(String(e));
@@ -211,8 +277,23 @@ function App() {
       wait(false);
     }
   }
-  const turns =
-    data?.turns.filter((t) => keys(t).some((k) => selected.includes(k))) || [];
+  async function copyIds() {
+    const ids = turns
+      .flatMap((t) =>
+        keys(t).every((k) => chosen.has(k))
+          ? [String(t.id)]
+          : keys(t).filter((k) => chosen.has(k)),
+      )
+      .join(",");
+    try {
+      await navigator.clipboard.writeText(ids);
+      notify("Copied selection · " + ids);
+    } catch {
+      notify("Selection · " + ids);
+    }
+  }
+  const recording = data?.active;
+  const conflict = error.includes("Potential secrets");
   return (
     <div className={light ? "app light" : "app"}>
       <header>
@@ -240,12 +321,29 @@ function App() {
           <GitCommitHorizontal />
           {data?.base.slice(0, 7)}
         </div>
-        <div className="spacer" />
-        <button type="button" onClick={() => dialog("Recovery")}>
-          <History />
-          Recovery
+        <button
+          type="button"
+          className="sessions"
+          onClick={() => dialog("Sessions")}
+        >
+          <Layers />
+          {data?.name || "Sessions"}
+          <ChevronDown />
         </button>
-        <button type="button" title="Refresh session" onClick={refresh}>
+        <div className="spacer" />
+        <button
+          type="button"
+          title="Recovery"
+          onClick={() => dialog("Recovery")}
+        >
+          <History />
+          <span>Recovery</span>
+        </button>
+        <button
+          type="button"
+          title="Refresh session"
+          onClick={() => refresh(true)}
+        >
           <RefreshCw />
         </button>
         <button
@@ -269,23 +367,91 @@ function App() {
       <section>
         <aside>
           <div className="heading">
-            Timeline <small>{data?.turns.length}</small>
+            Timeline <small>{all.length}</small>
+            <div className="spacer" />
+            {recording ? (
+              <button
+                type="button"
+                className="record"
+                disabled={busy}
+                onClick={() => submit("checkpoint")}
+              >
+                <Square />
+                Finish turn
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="record"
+                disabled={busy || !data}
+                onClick={() => dialog(changedBase ? "Sessions" : "Start")}
+              >
+                <Plus />
+                {changedBase ? "New session" : "New turn"}
+              </button>
+            )}
           </div>
-          {data?.active && <p>Recording · {data.active.label}</p>}
-          {data?.turns.map((t, i) => (
-            <article key={t.id} className={i === current ? "active" : ""}>
+          {recording && (
+            <p className="recording">
+              <Circle />
+              Recording · {recording.label}
+            </p>
+          )}
+          <div className="search">
+            <Search />
+            <input
+              ref={searchInput}
+              type="search"
+              aria-label="Search turns and files"
+              placeholder="Search turns and files"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+            <kbd>/</kbd>
+          </div>
+          <div className="filters">
+            {box(visible.flatMap(keys), "Select visible turns")}
+            <small>
+              {visible.length === all.length
+                ? "All turns"
+                : noun(visible.length, "match").replace("matchs", "matches")}
+            </small>
+            <div className="spacer" />
+            <button
+              type="button"
+              aria-pressed={only}
+              onClick={() => filter(!only)}
+            >
+              <ListChecks />
+              Selected
+            </button>
+          </div>
+          {!visible.length && (
+            <p>
+              {all.length
+                ? "No matching turns. Clear the search or selection filter."
+                : "Your recorded turns will appear here."}
+            </p>
+          )}
+          {visible.map((t) => (
+            <article
+              id={"turn-" + t.id}
+              key={t.id}
+              className={t === turn ? "active" : ""}
+            >
               <div className="card">
                 {box(keys(t), "Select turn " + t.id)}
                 <button
                   type="button"
+                  aria-expanded={t === turn && expanded}
                   onClick={() => {
-                    expand(i !== current || !expanded);
-                    open(i);
+                    if (t === turn) expand(!expanded);
+                    else go(t.id);
                   }}
                 >
                   <div>
                     <small>
-                      #{String(t.id).padStart(2, "0")}　{" "}
+                      #{two(t.id)}　{" "}
                       {new Date(t.start).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
@@ -293,18 +459,14 @@ function App() {
                     </small>
                     <div className="label">{t.label}</div>
                     <small>
-                      {t.files.length} file{t.files.length !== 1 ? "s" : ""}　
+                      {noun(t.files.length, "file")}　
                       {stats(t.files.flatMap((f) => f.hunks))}
                     </small>
                   </div>
-                  {i === current && expanded ? (
-                    <ChevronDown />
-                  ) : (
-                    <ChevronRight />
-                  )}
+                  {t === turn && expanded ? <ChevronDown /> : <ChevronRight />}
                 </button>
               </div>
-              {i === current &&
+              {t === turn &&
                 expanded &&
                 t.files.map((f) => (
                   <div key={f.title} className="tree">
@@ -314,100 +476,223 @@ function App() {
                     )}
                     <button
                       type="button"
-                      onClick={() =>
-                        document.getElementById(f.title)?.scrollIntoView()
-                      }
+                      onClick={() => {
+                        fold(collapsed.filter((p) => p !== f.title));
+                        document
+                          .getElementById("file-" + f.title)
+                          ?.scrollIntoView();
+                      }}
                     >
                       <FileCode2 />
                       {f.title}
                     </button>
+                    <span className={f.status}>{f.status[0]}</span>
                   </div>
                 ))}
             </article>
           ))}
         </aside>
-        <main key={current}>
-          {notice && (
-            <p className="success">
-              <Check />
-              {notice}
+        <main key={data?.name + String(current)}>
+          {data?.demo && (
+            <p className="guide">
+              <ShieldCheck />
+              Demo repository · Select turns 1 and 3, then extract a branch. Try
+              turn 4 alone to see a conflict.
             </p>
           )}
-          {error && !modal && <p className="error">{error}</p>}
+          {changedBase && (
+            <p className="guide">
+              HEAD changed. Extract from the original base or start a new
+              session to record here.
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="success">
+              <Check />
+              {notice}
+              <button type="button" title="Dismiss" onClick={() => notify("")}>
+                <X />
+              </button>
+            </p>
+          )}
+          {error && !modal && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
           {turn ? (
             <>
               <div className="eyebrow">
-                TURN {String(turn.id).padStart(2, "0")}　 /　{" "}
+                TURN {two(turn.id)}　 /　{" "}
                 {new Date(turn.start).toLocaleString()}
               </div>
               <h1>{turn.label}</h1>
+              {!!turn.outside.length && (
+                <details className="outside">
+                  <summary>
+                    {noun(turn.outside.length, "file")} changed before recording
+                    · excluded from this turn
+                  </summary>
+                  <p>
+                    These paths changed{" "}
+                    {turn.id === 1 ? "before the first turn" : "between turns"}.
+                    Only edits inside this turn are selectable.
+                  </p>
+                  <pre>{turn.outside.join("\n")}</pre>
+                </details>
+              )}
               <div className="meta">
-                {turn.files.length} changed{" "}
-                {turn.files.length === 1 ? "file" : "files"}　
+                {noun(turn.files.length, "file")} changed　
                 {stats(turn.files.flatMap((f) => f.hunks))}
                 <div className="spacer" />
-                <small>Side by side</small>
-              </div>
-              {turn.files.map((f) => (
-                <div key={f.title} className="file" id={f.title}>
-                  <div className="bar">
-                    {box(
-                      f.hunks.map((h) => h.key),
-                      "Include " + f.title,
-                    )}
-                    <FileCode2 />
-                    {f.title}
-                    <small>{f.status}</small>
-                    <div className="spacer" />
-                    {stats(f.hunks)}
-                  </div>
-                  {f.hunks.map((h) => (
-                    <div key={h.key}>
-                      <div className="hunk">
-                        {box([h.key], "Select hunk " + h.key)}
-                        {h.text.startsWith("@@")
-                          ? h.text.split("\n")[0]
-                          : "Whole file"}
-                      </div>
-                      <Diff text={h.text} />
-                    </div>
-                  ))}
+                <div className="modes">
+                  <button
+                    type="button"
+                    aria-pressed={!unified}
+                    onClick={() => switchLayout(false)}
+                  >
+                    <Columns2 />
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={unified}
+                    onClick={() => switchLayout(true)}
+                  >
+                    <AlignJustify />
+                    Unified
+                  </button>
                 </div>
-              ))}
+              </div>
+              {turn.files.map((f) => {
+                const hidden = collapsed.includes(f.title);
+                const previous = all
+                  .slice(0, current)
+                  .reverse()
+                  .find((t) => t.files.some((file) => file.title === f.title));
+                return (
+                  <div key={f.title} className="file" id={"file-" + f.title}>
+                    <div className="bar">
+                      {box(
+                        f.hunks.map((h) => h.key),
+                        "Include " + f.title,
+                      )}
+                      <button
+                        type="button"
+                        aria-expanded={!hidden}
+                        onClick={() =>
+                          fold(
+                            hidden
+                              ? collapsed.filter((p) => p !== f.title)
+                              : [...collapsed, f.title],
+                          )
+                        }
+                      >
+                        {hidden ? <ChevronRight /> : <ChevronDown />}
+                        {f.title}
+                      </button>
+                      <small className={f.status}>{f.status}</small>
+                      <div className="spacer" />
+                      {previous && (
+                        <button
+                          type="button"
+                          title={"Earlier edit · " + previous.label}
+                          onClick={() => {
+                            search("");
+                            filter(false);
+                            go(previous.id);
+                          }}
+                        >
+                          Also #{previous.id}
+                        </button>
+                      )}
+                      {stats(f.hunks)}
+                    </div>
+                    {!hidden &&
+                      f.hunks.map((h) => (
+                        <div key={h.key}>
+                          <div className="hunk">
+                            {box([h.key], "Select hunk " + h.key)}
+                            {h.text.startsWith("@@")
+                              ? h.text.split("\n")[0]
+                              : "Whole file"}
+                            <div className="spacer" />
+                            {h.key}
+                          </div>
+                          <Diff text={h.text} unified={unified} />
+                        </div>
+                      ))}
+                  </div>
+                );
+              })}
               {!turn.files.length && <p>No file changes recorded.</p>}
             </>
-          ) : (
-            <>
-              <h1>Record your first turn</h1>
+          ) : data ? (
+            <div className="intro">
+              <Layers />
+              <h1>
+                {recording
+                  ? "Recording your first turn"
+                  : "Record your first turn"}
+              </h1>
+              <p>
+                {recording
+                  ? "Let your assistant finish editing. Then choose Finish turn to review the diff."
+                  : "Start a turn before sending a prompt. Finish it when your assistant stops editing. Make personal edits between turns."}
+              </p>
+              {!recording && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => dialog("Start")}
+                >
+                  <Plus />
+                  Start recording
+                </button>
+              )}
               <pre>
                 pickit start "Describe the change"{"\n"}# Run your coding
                 assistant{"\n"}pickit checkpoint
               </pre>
-              <button type="button" onClick={refresh}>
-                <RefreshCw />
-                Refresh timeline
-              </button>
-            </>
-          )}
+            </div>
+          ) : null}
         </main>
       </section>
       <footer>
-        <span className="counter">{selected.length}</span>{" "}
-        {selected.length === 1 ? "change" : "changes"} selected · {turns.length}{" "}
-        {turns.length === 1 ? "turn" : "turns"}
+        <span className="counter">{selected.length}</span>
+        <span className="summary">selected · {noun(turns.length, "turn")}</span>
+        {!!selected.length && (
+          <>
+            <button type="button" title="Clear selection" onClick={clear}>
+              <X />
+            </button>
+            <button type="button" title="Copy selection IDs" onClick={copyIds}>
+              <Copy />
+            </button>
+          </>
+        )}
         <div className="spacer" />
         <button
           type="button"
-          disabled={!selected.length}
+          title="Download patch"
+          disabled={blocked}
+          onClick={() => dialog("Export")}
+        >
+          <Download />
+          <span>Patch</span>
+        </button>
+        <button
+          type="button"
+          disabled={blocked || changedBase}
           onClick={() => dialog("Undo")}
         >
           <RotateCcw />
-          Undo selected
+          Undo
         </button>
         <button
           type="button"
           className="primary"
-          disabled={!selected.length}
+          disabled={blocked}
           onClick={() => dialog("Extract")}
         >
           <GitBranch />
@@ -416,35 +701,32 @@ function App() {
         </button>
       </footer>
       {modal && (
-        <div className="shade">
-          <div role="dialog" aria-label={modal} className="modal">
-            <div className="heading">
-              {modal}
-              {modal === "Extract" ? " branch" : ""}
-              <div className="spacer" />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => dialog("")}
-                title="Close"
-              >
-                <X />
-              </button>
-            </div>
-            {modal === "Shortcuts" ? (
-              <pre>
-                J / K　 Next / previous turn{"\n"}S　　　 Toggle turn{"\n"}
-                E　　　 Extract branch{"\n"}Esc　　 Close dialog
-              </pre>
-            ) : modal === "Recovery" ? (
-              <>
-                {!data?.backups.length && (
-                  <p>
-                    No backups yet. Undo and restore save a backup
-                    automatically.
-                  </p>
-                )}
-                {data?.backups.map((b, i) => (
+        <Modal
+          title={
+            modal === "Extract"
+              ? "Extract branch"
+              : modal === "Start"
+                ? "Record a turn"
+                : modal
+          }
+          close={() => dialog("")}
+          busy={busy}
+        >
+          {modal === "Shortcuts" ? (
+            <pre>
+              J / K　 Next / previous turn{"\n"}S　　　 Toggle turn{"\n"}E　　　
+              Extract branch{"\n"}D　　　 Switch diff layout{"\n"}/　　　 Search
+              timeline{"\n"}Esc　　 Close dialog
+            </pre>
+          ) : modal === "Recovery" ? (
+            <>
+              {!data?.backups.length && (
+                <p>
+                  No backups yet. Undo and restore save a backup automatically.
+                </p>
+              )}
+              {data?.backups
+                .map((b, i) => (
                   <button
                     type="button"
                     key={b.date}
@@ -453,24 +735,80 @@ function App() {
                       dialog("Restore");
                     }}
                   >
-                    <History />
-                    {b.action} · {new Date(b.date).toLocaleString()}
+                    <History />#{i + 1} · {b.action} ·{" "}
+                    {new Date(b.date).toLocaleString()}
                     <ArrowRight />
                   </button>
-                ))}
-              </>
-            ) : (
-              <>
-                {modal === "Extract" ? (
-                  <>
-                    <p>
-                      One commit per selected turn, based on{" "}
-                      {data?.base.slice(0, 7)}. Your working tree stays in
-                      place.
-                    </p>
+                ))
+                .reverse()}
+            </>
+          ) : modal === "Sessions" || modal === "Start" ? (
+            <>
+              {modal === "Sessions" ? (
+                <>
+                  {data?.sessions.map((n) => (
+                    <button
+                      type="button"
+                      key={n}
+                      disabled={busy || !!recording || n === data.name}
+                      onClick={() => submit("use", n)}
+                    >
+                      <Layers />
+                      {n}
+                      {n === data.name && <Check />}
+                    </button>
+                  ))}
+                  <p>
+                    {recording
+                      ? "Finish the open turn before switching."
+                      : "A new session starts from HEAD. Earlier recordings and backups stay available."}
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Capture all changes until you finish this turn, including
+                  untracked files outside Git ignore rules. Keep secrets out of
+                  the label.
+                </p>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submit(modal === "Start" ? "start" : "new");
+                }}
+              >
+                <input
+                  type="text"
+                  aria-label={modal === "Start" ? "Turn label" : "Session name"}
+                  placeholder={
+                    modal === "Start"
+                      ? "What will change?"
+                      : "e.g. search-fixes"
+                  }
+                  value={label}
+                  onChange={(e) => describe(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={!label.trim() || busy || !!recording}
+                >
+                  {modal === "Start" ? "Start recording" : "Create session"}
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              {modal === "Extract" ? (
+                <>
+                  <p>
+                    New branch from {data?.base.slice(0, 7)}. Your checkout
+                    stays unchanged. Prompt labels remain private.
+                  </p>
+                  <label>
+                    Branch name
                     <input
                       type="text"
-                      aria-label="Branch name"
                       value={branch}
                       disabled={busy}
                       onChange={(e) => {
@@ -478,45 +816,149 @@ function App() {
                         review(undefined);
                       }}
                     />
-                    {turns.map((t) => (
-                      <p key={t.id}>
-                        <GitCommitHorizontal />
-                        Pickit turn {t.id} · {t.label}
-                      </p>
-                    ))}
-                  </>
-                ) : (
-                  <p>
-                    This updates your working tree and saves a backup. The
-                    staging area stays unchanged.
+                  </label>
+                  <label className="choice">
+                    <input
+                      type="checkbox"
+                      checked={squash}
+                      onChange={() => {
+                        combine(!squash);
+                        review(undefined);
+                      }}
+                    />
+                    Squash into one commit
+                  </label>
+                  {squash ? (
+                    <input
+                      type="text"
+                      aria-label="Commit subject"
+                      value={subject}
+                      placeholder="Commit subject"
+                      onChange={(e) => {
+                        title(e.target.value);
+                        review(undefined);
+                      }}
+                    />
+                  ) : (
+                    turns.map((t) => (
+                      <label key={t.id} className="subject">
+                        <GitCommitHorizontal />#{t.id}
+                        <input
+                          type="text"
+                          aria-label={"Commit " + t.id}
+                          value={messages[t.id] ?? "Pickit turn " + t.id}
+                          onChange={(e) => {
+                            edit({ ...messages, [t.id]: e.target.value });
+                            review(undefined);
+                          }}
+                        />
+                      </label>
+                    ))
+                  )}
+                </>
+              ) : modal === "Export" ? (
+                <p>
+                  Download one combined Git patch against{" "}
+                  {data?.base.slice(0, 7)}. No branch or commits will be
+                  created. Review the patch before sharing.
+                </p>
+              ) : (
+                <p>
+                  This updates your working tree and saves a backup. The staging
+                  area stays unchanged.
+                </p>
+              )}
+              {modal !== "Restore" && (
+                <details>
+                  <summary>
+                    {noun(selected.length, "change")} across{" "}
+                    {noun(turns.length, "turn")}
+                  </summary>
+                  {turns.map((t) => (
+                    <p key={t.id}>
+                      #{t.id} {t.label} ·{" "}
+                      {t.files
+                        .filter((f) => f.hunks.some((h) => chosen.has(h.key)))
+                        .map((f) => f.title)
+                        .join(", ")}
+                    </p>
+                  ))}
+                </details>
+              )}
+              {preview && (
+                <>
+                  <p className="success">
+                    <Check />
+                    {preview.stat || "No net changes"}
                   </p>
-                )}
-                {preview && <pre>{preview.diff || "No net diff"}</pre>}
-                {error && (
-                  <p className="error">
-                    <AlertTriangle />
-                    {error}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy}
-                  onClick={submit}
-                >
-                  {busy
-                    ? "Checking…"
+                  <pre className="unified preview">
+                    {preview.diff
+                      .split("\n")
+                      .filter(
+                        (line) => !/^index [a-f0-9]+\.\.[a-f0-9]+/.test(line),
+                      )
+                      .map((line, i) => (
+                        <span
+                          // biome-ignore lint/suspicious/noArrayIndexKey: Lines are immutable within a preview.
+                          key={i}
+                          className={
+                            line.startsWith("+")
+                              ? "plus"
+                              : line.startsWith("-")
+                                ? "minus"
+                                : line.startsWith("@@")
+                                  ? "range"
+                                  : ""
+                          }
+                        >
+                          {line}
+                          {"\n"}
+                        </span>
+                      ))}
+                  </pre>
+                </>
+              )}
+              {(conflict || allow) && (
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    checked={allow}
+                    onChange={() => {
+                      approve(!allow);
+                      review(undefined);
+                    }}
+                  />
+                  I reviewed these potentially sensitive files. Include them.
+                </label>
+              )}
+              <button
+                type="button"
+                className="primary"
+                disabled={
+                  busy || (squash && !subject.trim()) || (conflict && !allow)
+                }
+                onClick={() => submit()}
+              >
+                {busy
+                  ? "Checking…"
+                  : modal === "Export"
+                    ? "Download patch"
                     : preview
                       ? modal === "Extract"
                         ? "Create branch"
                         : "Apply changes"
                       : "Preview changes"}
-                  <ArrowRight />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+                <ArrowRight />
+              </button>
+            </>
+          )}
+          {error && (
+            <p role="alert" className="error">
+              <AlertTriangle />
+              {error}
+            </p>
+          )}
+        </Modal>
       )}
     </div>
   );

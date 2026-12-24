@@ -4,78 +4,90 @@
 
 **Turn individual AI prompts into separate Git commits and keep only the changes you want.**
 
-Keep turns 2, 5 and 8 on their own branch. Leave your current files and staging area in place.
+You asked for search, keyboard shortcuts and an empty state. Search and the empty state are ready. The shortcut needs work. Put turns 1 and 3 on a new branch and leave all three in your checkout.
 
 ```sh
-pickit extract 2,5,8 --branch feature/search          # preview
-pickit extract 2,5,8 --branch feature/search --apply  # create three commits
+pickit extract 1,3 --branch feature/search           # preview
+pickit extract 1,3 --branch feature/search --apply   # two commits
 ```
 
-![Pickit selecting two recorded turns, reviewing the diff and creating a branch](assets/demo.gif)
+[Try the demo](#try-the-demo) · [CLI reference](docs/cli.md) · [Agent setup](docs/compatibility.md) · [Recovery](docs/architecture.md) · [Releases](https://github.com/chosen-141/pickit/releases)
 
-[Quick start](#quick-start) · [Compatibility and hooks](docs/compatibility.md) · [Architecture and recovery](docs/architecture.md) · [Security](SECURITY.md)
+![Pickit selects two turns in a temporary Atlas repository, previews custom commit subjects and creates a branch](assets/demo.gif)
 
-## Quick start
+## Try the demo
 
-Requires Node.js 22.13+ and modern Git. Tested locally on Linux. No AI key, account or hosted service is required. Use a trusted repository with at least one commit and a configured Git author.
+You need **Node.js 22.13+** and modern **Git**. Pickit runs locally without AI credentials, a hosted service or a runtime package install beyond the CLI itself.
+
+```sh
+npm install -g https://github.com/chosen-141/pickit/releases/download/v0.2.0/chosen-141-pickit-0.2.0.tgz
+pickit demo
+```
+
+Open the private URL printed in your terminal. The demo creates a temporary Git repository with four real turns. It prints the path so you can inspect it afterwards.
+
+1. Check turns **1** and **3**. Choose **Extract branch**.
+2. Edit the two commit subjects, preview the diff and create the branch.
+3. Select **4** alone and preview a different branch. The error points to the overlapping edit in turn 1.
+
+Press Ctrl+C to stop the server. The demo directory stays available until you or your OS remove it.
+
+<details>
+<summary>Local install, checksum verification and source builds</summary>
+
+Download the archive and SHA256SUMS from the [release](https://github.com/chosen-141/pickit/releases/tag/v0.2.0). In the download directory run `sha256sum --check SHA256SUMS` on Linux or `shasum -a 256 --check SHA256SUMS` on macOS. Install with `npm install -g ./chosen-141-pickit-0.2.0.tgz`. To avoid global installation, use `npm install --prefix ./tools ./chosen-141-pickit-0.2.0.tgz` and run `./tools/node_modules/.bin/pickit demo`.
+
+To build from source:
 
 ```sh
 git clone https://github.com/chosen-141/pickit.git
 cd pickit
 npm ci
 npm run build
-node dist/cli.js help
-bash docs/demo.sh
+node dist/cli.js demo
 ```
 
-The demo creates a temporary Git repository, verifies a two-commit extraction, exercises recovery and prints a private dashboard URL. Open it locally, select turns 1 and 3, then choose **Extract branch**. Stop the server with Ctrl+C.
+Use `npm link` from the built checkout for a local command, or replace `pickit` with `node /absolute/path/to/pickit/dist/cli.js`. Avoid `npx pickit`. The unscoped npm name belongs to another project.
 
-For your own project, run `npm link` in the built Pickit checkout to install the local command, or replace `pickit` below with `node /absolute/path/to/pickit/dist/cli.js`. **Avoid `npx pickit`**. The unscoped name belongs to another package. The proposed `@chosen-141/pickit` package has not been published by this project.
+</details>
 
-## Record before editing
+## Record your first turn
+
+In a trusted repository with a commit and a configured Git author, run **`pickit`**. Open the URL, click **New turn**, enter a short label and send your prompt. Choose **Finish turn** when the assistant stops editing. The timeline also follows turns you record from the terminal.
 
 ```sh
-cd /path/to/your/project
-pickit init
 pickit start "Make search case insensitive"
-# Give the assistant one prompt and wait for all edits to finish.
-pickit checkpoint
-
-# Make unrelated human edits here, between turns.
-pickit start "Add keyboard shortcut"
-# Let the assistant finish.
+# Send one prompt and wait for the assistant to finish.
 pickit checkpoint
 pickit history
 pickit diff 1
-pickit                         # open the printed URL
 ```
 
-Each start captures a fresh working tree, including preexisting uncommitted edits. Everything changed until checkpoint belongs to that interval. Only run one writer at a time. Pickit cannot recover the prompts behind earlier edits. Use `pickit cancel` to clear an interrupted marker without changing files. Run `pickit doctor` to check an initialized session.
+**Make personal edits between turns.** Pickit compares before and after snapshots. It cannot distinguish multiple writers inside an interval or reconstruct past prompts from a dirty tree. Review excluded paths on the next turn or inspect the intervening diff with `pickit diff 2 --before`.
 
-## Pick exactly what ships
+For one-shot commands, use `pickit run "Format source" -- npm run format`. See [experimental Claude Code and Codex hooks](docs/compatibility.md) for opt-in automation.
 
-History prints identifiers in **turn.file.hunk** order. Use a comma-separated list without spaces. A file ID selects all its hunks. Select both sides of a rename. The dashboard offers the same checkboxes, commit preview and recovery history. Press **?** for shortcuts.
+## Choose your result
 
-```sh
-pickit extract 1,2.1.2 --branch feature/review
-pickit extract 1,2.1.2 --branch feature/review --test "npm test" --apply
-git log --oneline HEAD..feature/review
-```
+| Goal | Command |
+| --- | --- |
+| Review turns 2–5 and one hunk from turn 8 | `pickit extract 2-5,8.1.2 --branch review` |
+| Create one commit after tests pass | `pickit extract 1,3 --branch ready --squash "Improve search" --test "npm test" --apply` |
+| Save one combined patch | `pickit export 1,3 > ../search.patch` |
+| Preview removing one file change | `pickit undo 2.1` |
+| Reverse it and save a backup | `pickit undo 2.1 --apply` |
+| Preview recovery of backup 1 | `pickit restore 1` |
+| Start at the latest HEAD | `pickit new sprint-two` |
+| Return to the original timeline | `pickit use default` |
 
-`commit` is an alias for `extract`. Both always target a new branch from the session base. The optional trusted shell command runs only with --apply, in a disposable worktree without your ignored dependencies. Include installation in the command if needed. A failed test or patch conflict stops branch creation. Inspect each commit for dependencies and private data before pushing.
+Numbers mean **turn.file.hunk**. History lists the IDs. Use **/** to search the dashboard, **J/K** to move, **S** to select, **D** to change the diff layout and **?** for shortcuts.
 
-## Undo and recover
+Extraction always targets a fresh branch from the session base. Undo and restore update working files only. Stop other writers first. Review each preview and test the result. A clean patch can still depend on code from a skipped turn.
 
-```sh
-pickit undo 2                 # preview against your current files
-pickit undo 2 --apply         # save a backup and reverse turn 2
-pickit history                # find the backup number
-pickit restore 1              # preview recovery
-pickit restore 1 --apply
-```
+## Privacy and limits
 
-Undo and restore modify working files only. Stop other writers first. If patches overlap, review the conflict and include dependent turns where appropriate. A clean patch can still have a semantic dependency. Always inspect the result.
+- Sessions are stored unencrypted under the worktree Git directory in `pickit/`. Ignore secrets before recording. Pickit includes tracked and nonignored untracked files. A filename warning catches some common credentials and cannot guarantee a safe patch.
+- Only run commands and tests you trust. Git filters and your own commands may access networks. Keep dashboard URLs private.
+- One active turn per worktree. Sparse checkouts, submodules and unresolved merges are unsupported. Use manual markers when hook events are unavailable.
 
-Session data stays under the worktree Git directory in `pickit/`, unencrypted. Ignore sensitive files before recording. One base per worktree. Use a fresh worktree to start from a different commit. See [limitations](docs/architecture.md#boundaries) and [privacy guidance](SECURITY.md).
-
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Architecture](docs/architecture.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)

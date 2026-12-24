@@ -1,6 +1,14 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename } from "node:path";
 import { Store, git } from "./git.js";
+import {
+  current,
+  metadata,
+  sessions,
+  activate,
+  expandSelection,
+} from "./library.js";
+import { selectSteps, replay } from "./replay.js";
 import { files } from "./patch.js";
 import { createHash } from "node:crypto";
 
@@ -22,7 +30,10 @@ type State = {
 };
 const now = () => new Date().toISOString();
 export type Request = {
-  action: "extract" | "commit" | "undo" | "restore";
+  messages?: Record<number, string>;
+  squash?: string;
+  allowSensitive?: boolean;
+  action: "export" | "extract" | "commit" | "undo" | "restore";
   selection: string[];
   branch?: string;
   test?: string;
@@ -30,9 +41,13 @@ export type Request = {
 export class Session extends Store {
   state: State;
   path: string;
-  constructor(dir: string, init = false) {
+  constructor(
+    dir: string,
+    init = false,
+    public name = current(dir),
+  ) {
     super(dir);
-    this.path = join(dir, "session.json");
+    this.path = metadata(dir, name);
     if (!existsSync(this.path)) {
       if (!init) throw Error("Run pickit init first");
       this.state = {
@@ -64,6 +79,29 @@ export class Session extends Store {
         throw Error("Invalid session metadata");
       this.state = s;
     }
+  }
+  switchTo(name: string, create = false) {
+    if (this.state.active)
+      throw Error(
+        "Finish or cancel the current turn before switching sessions.",
+      );
+    if (create && existsSync(metadata(this.dir, name)))
+      throw Error("Session already exists. Use pickit use " + name);
+    const next = new Session(this.dir, create, name);
+    activate(this.dir, next.name);
+    return next;
+  }
+  revision() {
+    return createHash("sha256")
+      .update(
+        JSON.stringify([
+          this.name,
+          this.state,
+          git("rev-parse", "HEAD"),
+          sessions(this.dir),
+        ]),
+      )
+      .digest("hex");
   }
   save() {
     writeFileSync(this.path + ".tmp", JSON.stringify(this.state), {
@@ -115,7 +153,7 @@ export class Session extends Store {
     if (!label.trim()) throw Error("Supply a short prompt label");
     if (this.state.base !== git("rev-parse", "HEAD"))
       throw Error(
-        "HEAD changed. Return to the original base or use a fresh worktree.",
+        "HEAD changed. Return to the original base or start another session with pickit new <name>.",
       );
     this.state.active = { hook, before: this.snapshot(), label, start: now() };
     this.save();
@@ -133,13 +171,39 @@ export class Session extends Store {
   changes(t: Turn, i: number) {
     return files(this.diff(t.before, t.after), i + 1);
   }
+  outside(i: number) {
+    const turn = this.state.turns[i];
+    if (!turn) throw Error("Turn not found");
+    return [
+      i === 0 ? this.state.base : this.state.turns[i - 1].after,
+      turn.before,
+    ] as const;
+  }
   history() {
     return {
       ...this.state,
-      repo: process.cwd().split("/").pop(),
+      repo: basename(process.cwd()),
+      name: this.name,
+      sessions: sessions(this.dir),
+      revision: this.revision(),
+      head: git("rev-parse", "HEAD"),
       turns: this.state.turns.map((t, i) => ({
         ...t,
         id: i + 1,
+        outside:
+          i > 0 && this.state.turns[i - 1].after === t.before
+            ? []
+            : this.cmd(
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                ...this.outside(i),
+              )
+                .split("\0")
+                .filter(Boolean),
         files: this.changes(t, i).map((f) => ({
           ...f,
           hunks: f.hunks.map(({ key, text }) => ({ key, text })),
@@ -148,17 +212,26 @@ export class Session extends Store {
     };
   }
   plan(req: Request, confirm?: string) {
-    const { action, selection, branch } = req;
-    if (this.state.active) throw Error("Checkpoint the open turn first");
+    const { action, branch } = req;
+    if (this.state.active) throw Error("Finish recording first.");
     if (
-      !["extract", "commit", "undo", "restore"].includes(action) ||
-      !Array.isArray(selection) ||
-      !selection.length
+      !["undo", "restore", "extract", "commit", "export"].includes(action) ||
+      !Array.isArray(req.selection) ||
+      !req.selection.every((k) => typeof k === "string")
     )
-      throw Error("Select at least one change");
-    const live = action === "undo" || action === "restore";
+      throw Error("Choose an action and changes.");
     const base = this.state.base;
-    if (!live) {
+    const live = action === "undo" || action === "restore";
+    const publish = !live && action !== "export";
+    const count = this.state.turns.length;
+    const selection = expandSelection(req.selection.join(","), count);
+    if (live && git("rev-parse", "HEAD") !== base)
+      throw Error(
+        "HEAD changed. Return to the session base before changing files.",
+      );
+    if (!publish && (req.test || req.squash || req.messages))
+      throw Error("Commit and test options require extraction.");
+    if (publish) {
       if (
         typeof branch !== "string" ||
         !branch ||
@@ -166,96 +239,90 @@ export class Session extends Store {
         git("check-ref-format", "--branch", branch) !== branch ||
         git("branch", "--list", branch)
       )
-        throw Error("Choose a valid new branch name");
+        throw Error("Choose a valid new branch name.");
     }
     const before = live
       ? this.snapshot()
       : this.cmd("rev-parse", base + "^{tree}");
     this.cmd("read-tree", before);
-    let head = base;
-    const commits: string[] = [];
-    const previews: string[] = [];
+    const load = (i: number) => this.changes(this.state.turns[i], i);
+    const steps =
+      action === "restore" ? [] : selectSteps(selection, count, load);
+    const sensitive = [
+      ...new Set(
+        steps
+          .flatMap((s) => s.paths)
+          .filter((p) =>
+            /(^|\/)(\.env(\..*)?|\.npmrc|credentials(\.json)?|id_(rsa|ed25519)|[^/]+\.(pem|key|p12))$/i.test(
+              p,
+            ),
+          ),
+      ),
+    ];
+    if (!live && sensitive.length && req.allowSensitive !== true)
+      throw Error(
+        "Potential secrets: " +
+          sensitive.join(", ") +
+          ". Review these files before using --allow-sensitive.",
+      );
     if (action === "restore") {
+      if (!/^[1-9]\d*$/.test(req.selection.join(",")))
+        throw Error("Choose one backup number.");
       const b = this.state.backups[Number(selection[0]) - 1];
-      if (!b || selection.length !== 1) throw Error("Choose one backup number");
-      this.apply(this.diff(b.after, b.before));
-    } else {
-      const pending = new Set(selection);
-      const steps = this.state.turns
-        .map((t, i) => {
-          const chunks: Buffer[] = [];
-          for (const f of this.changes(t, i)) {
-            const chosen = f.hunks.filter((h) =>
-              selection.some((k) => {
-                if (k === h.key || h.key.startsWith(k + ".")) {
-                  pending.delete(k);
-                  return true;
-                }
-                return false;
-              }),
-            );
-            // Each file needs one patch header even when selecting disjoint hunks.
-            for (const [j, h] of chosen.entries()) {
-              const offset = h.bytes.indexOf("\n@@ ") + 1;
-              chunks.push(j ? h.bytes.subarray(offset) : h.bytes);
-            }
-          }
-          return { id: i + 1, patch: Buffer.concat(chunks), label: t.label };
-        })
-        .filter((s) => s.patch.length);
-      if (pending.size || !steps.length)
-        throw Error("Unknown or empty selection: " + [...pending]);
-      for (const step of live ? steps.reverse() : steps) {
-        this.apply(step.patch, live);
-        if (!live) {
-          previews.push(step.patch.toString());
-          const message = "Pickit turn " + step.id;
-          commits.push(message);
-          head = this.raw([
-            "commit-tree",
-            this.cmd("write-tree"),
-            "-p",
-            head,
-            "-m",
-            message,
-          ])
-            .toString()
-            .trim();
-        }
-      }
+      if (!b || selection.length !== 1)
+        throw Error("Choose one backup number.");
+      this.apply(this.diff(b.after, b.before), false, false, true);
     }
+    const planned = replay(this, req, steps, before, load, count);
     const after = this.cmd("write-tree");
     const patch = this.diff(before, after);
-    if (!patch.length && live) throw Error("No changes to apply");
+    if (!patch.length && !publish) throw Error("No net changes.");
     const token = createHash("sha256")
-      .update(JSON.stringify([req, this.state, before, after]))
+      .update(
+        JSON.stringify([req, this.name, this.state, before, after, planned]),
+      )
       .digest("hex");
     if (confirm) {
       if (confirm !== token && confirm !== "cli")
         throw Error("Preview changed. Review again.");
       if (live) {
-        if (this.snapshot() !== before) throw Error("Working tree changed");
-        this.state.backups.push({
+        if (this.snapshot() !== before || git("rev-parse", "HEAD") !== base)
+          throw Error("Working tree changed");
+        this.apply(patch, false, true, true);
+        const backup = {
           before,
           after,
           date: now(),
           action: action + " " + selection.join(","),
-        });
+        };
+        this.state.backups.push(backup);
         this.save();
         this.apply(patch, false, true);
-      } else {
+      } else if (publish) {
+        let head = base;
+        for (const { message, tree } of planned)
+          head = this.cmd("commit-tree", tree, "-p", head, "-m", message);
         if (req.test) this.test(head, req.test);
         this.publish(head, base, branch!);
       }
     }
     return {
       token,
-      commits,
-      diff: live
-        ? patch.toString()
-        : previews.map((p, i) => commits[i] + "\n" + p).join("\n"),
+      commits: planned.map((c) => c.message),
+      diff: publish
+        ? planned.map((c) => c.message + "\n" + c.diff).join("\n")
+        : patch.toString(),
       branch,
       applied: !!confirm,
+      patch: action === "export" ? patch.toString("base64") : undefined,
+      stat: this.cmd(
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--shortstat",
+        before,
+        after,
+      ).trim(),
     };
   }
 }

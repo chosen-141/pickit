@@ -4,13 +4,20 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [22, 24]
+        include:
+          - os: macos-latest
+            node: 24
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -18,31 +25,50 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
-      - run: npm pack --dry-run --ignore-scripts
       - run: bash docs/demo.sh --check
-      - if: matrix.node == 24 && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish v0.1.0'
-        run: npm pack --ignore-scripts
-      - uses: actions/upload-artifact@v4
-        if: matrix.node == 24 && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish v0.1.0'
+        if: runner.os == 'Linux'
+      - name: Check the dashboard in Chromium
+        if: runner.os == 'Linux' && matrix.node == 24
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:browser
+      - name: Smoke test the installed package
+        run: |
+          archive=$(npm pack --ignore-scripts --silent)
+          npm install --prefix "$RUNNER_TEMP/install" "./$archive"
+          "$RUNNER_TEMP/install/node_modules/.bin/pickit" --version
+          sha256sum "$archive" > SHA256SUMS
+        if: runner.os == 'Linux'
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Linux' && matrix.node == 24 && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: pickit-package
-          path: chosen-141-pickit-0.1.0.tgz
+          path: |
+            chosen-141-pickit-*.tgz
+            SHA256SUMS
+            CHANGELOG.md
           if-no-files-found: error
   release:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish v0.1.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: pickit-package
       - name: Publish verified tarball on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.head_commit.message }}
         run: |
-          gh release create v0.1.0 chosen-141-pickit-0.1.0.tgz \
+          tag="${SUBJECT#Publish }"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          archive="chosen-141-pickit-${tag#v}.tgz"
+          test -f "$archive"
+          sha256sum --check SHA256SUMS
+          awk '/^## / { if (++sections > 1) exit } sections { print }' CHANGELOG.md > notes.md
+          gh release create "$tag" "$archive" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Pickit v0.1.0" \
-            --notes "Record AI turns locally, review individual hunks and extract one commit per selected turn. Includes preview, undo and recovery. Use Node.js 22.13+ and Git. Install the downloaded archive with npm install -g ./chosen-141-pickit-0.1.0.tgz. Manual markers are recommended. Agent hooks are experimental. See the README for compatibility and privacy limits."
+            --title "Pickit $tag" --notes-file notes.md

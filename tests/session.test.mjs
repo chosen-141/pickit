@@ -171,3 +171,106 @@ test("Git merge conflicts prevent recording", (t) => {
   assert.throws(() => git("merge", "side"));
   assert.throws(() => s.snapshot(), /Resolve Git conflicts/);
 });
+test("named sessions survive a base change without losing history or permitting cross-base undo", (t) => {
+  const { s, turn, act } = repo(t);
+  turn(() => write("a", "saved"));
+  git("commit", "-qam", "new base");
+  assert.throws(() => act("undo", "1"), /HEAD changed/);
+  assert.throws(() => s.switchTo("../escape", true));
+  const next = s.switchTo("topic-2", true);
+  assert.equal(next.state.turns.length, 0);
+  assert.equal(new Session(setup()).name, "topic-2");
+  assert.deepEqual(next.history().sessions, ["default", "topic-2"]);
+  assert.throws(() => next.switchTo("topic-2", true));
+  next.start("working");
+  assert.throws(() => next.switchTo("default"));
+  next.checkpoint();
+  const previous = next.switchTo("default");
+  assert.equal(previous.state.turns.length, 1);
+  previous.plan(
+    { action: "extract", selection: ["1"], branch: "original" },
+    "cli",
+  );
+  assert.equal(git("show", "original:a"), "saved");
+});
+test("ranges, redundant selections, squash and custom commit subjects", (t) => {
+  const { s, turn } = repo(t);
+  for (const n of [1, 2, 3]) turn(() => write("f" + n, String(n)));
+  const req = {
+    action: "extract",
+    branch: "combined",
+    selection: ["1-2", "1.1", "2", "3.1.1"],
+    squash: "One change",
+  };
+  s.plan(req, "cli");
+  assert.equal(git("log", "--format=%s", "main..combined"), "One change");
+  s.plan(
+    { ...req, branch: "multi", squash: undefined, messages: { 2: "Second" } },
+    "cli",
+  );
+  assert.equal(
+    git("log", "--reverse", "--format=%s", "main..multi"),
+    "Pickit turn 1\nSecond\nPickit turn 3",
+  );
+  assert.equal(git("diff", "combined", "multi"), "");
+  for (const id of ["1-4", "3-1", "0", "1.4", "2.1.1.2", "1-999999999999"])
+    assert.throws(() => s.plan({ ...req, branch: "bad", selection: [id] }));
+});
+test("binary export is byte-preserving, includes selected changes only, and makes no branch", (t) => {
+  const { s, turn } = repo(t);
+  const bytes = Buffer.from([0, 254, 255]);
+  turn(() => write("café.bin", bytes));
+  turn(() => write("unwanted", "skip"));
+  const result = s.plan({ action: "export", selection: ["1"] });
+  const patch = Buffer.from(result.patch, "base64");
+  assert.doesNotMatch(patch.toString(), /unwanted/);
+  run(["apply", "--cached"], patch);
+  assert.deepEqual(run(["show", ":café.bin"]), bytes);
+  assert.equal(git("branch", "--format=%(refname:short)"), "main");
+});
+test("sensitive paths require explicit consent for export and extraction", (t) => {
+  const { turn, s } = repo(t);
+  turn(() => write(".env.local", "FAKE=demo"));
+  for (const action of ["export", "extract"]) {
+    const req = { action, selection: ["1"], branch: "review" };
+    assert.throws(() => s.plan(req), /Potential secrets/);
+    assert.match(s.plan({ ...req, allowSensitive: true }).diff, /FAKE/);
+  }
+});
+test("refuse to undo against a different copy of a repeated block", (t) => {
+  const { turn, act } = repo(t);
+  const block = "one\ntwo\nthree\nTARGET\nfour\nfive\nsix\n";
+  write("a", "top\n" + block.replace("TARGET", "before") + block + "end\n");
+  turn(() => write("a", "top\n" + block + block + "end\n"));
+  const human = "top\n" + block.replace("TARGET", "human") + block + "end\n";
+  write("a", human);
+  assert.throws(() => act("undo", "1"), /moved|Conflict/);
+  assert.equal(read("a"), human);
+});
+test("preview identity includes intermediate commits and subjects", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("a", "first"));
+  const req = { action: "extract", branch: "topic", selection: ["1"] };
+  const { token } = s.plan(req);
+  assert.throws(
+    () => s.plan({ ...req, messages: { 1: "changed" } }, token),
+    /Preview changed/,
+  );
+  assert.equal(git("branch", "--list", "topic"), "");
+});
+test("distinguish prior and between-turn edits from recorded changes", (t) => {
+  const { s, turn } = repo(t);
+  write("notes", "preexisting");
+  turn(() => write("a", "one"));
+  write("notes", "between");
+  turn(() => write("b", "two"));
+  assert.deepEqual(
+    s.history().turns.map((x) => x.outside),
+    [["notes"], ["notes"]],
+  );
+  assert.match(s.diff(...s.outside(1)).toString(), /between/);
+  assert.doesNotMatch(
+    s.plan({ action: "export", selection: ["1-2"] }).diff,
+    /notes/,
+  );
+});

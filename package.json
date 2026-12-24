@@ -1,6 +1,6 @@
 {
   "name": "@chosen-141/pickit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "description": "Turn individual AI prompts into separate Git commits and keep only the changes you want.",
@@ -20,12 +20,14 @@
   ],
   "scripts": {
     "build": "tsc && vite build ui --outDir ../dist/web --emptyOutDir",
-    "lint": "biome lint src ui tests --diagnostic-level=error && tsc --noEmit && tsc -p ui",
+    "lint": "biome lint src ui tests e2e --diagnostic-level=error && tsc --noEmit && tsc -p ui",
     "test": "node --test tests/*.test.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "test:browser": "playwright test e2e --reporter=line"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

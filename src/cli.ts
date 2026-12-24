@@ -4,18 +4,41 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { setup, git } from "./git.js";
-import { Session, type Request } from "./session.js";
+import { options } from "./options.js";
+import { spawnSync } from "node:child_process";
+import { demo } from "./demo.js";
+import { sessions } from "./library.js";
+import { Session } from "./session.js";
 
 const [cmd = "dashboard", ...args] = process.argv.slice(2);
-const option = (name: string) =>
-  args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 function main() {
-  if (["help", "--help", "-h"].includes(cmd))
-    return console.log(`pickit init | start "prompt label" | checkpoint | cancel | history | doctor
-pickit diff [turn]
-pickit extract|commit 1,3.2,4.1.2 --branch feature [--test "npm test"] [--apply]
-pickit undo 2 [--apply] | restore BACKUP_NUMBER [--apply]
-pickit hook [--include-prompt] < event.json\npickit dashboard (default) · selection = turn[.file[.hunk]]`);
+  if (["--version", "-v"].includes(cmd))
+    return console.log(
+      JSON.parse(
+        readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+      ).version,
+    );
+  if (["help", "--help", "-h"].includes(cmd) || args[0] === "--help")
+    return console.log(`Pickit · Turn individual AI prompts into separate Git commits
+
+Try it       pickit demo                      Disposable repository
+Review       pickit                           Local dashboard
+Record       pickit init
+             pickit start "Describe the turn"
+             pickit checkpoint | cancel
+             pickit run "Label" -- command [args...]
+Inspect      pickit status | history [--json] | diff [turn] [--before] | doctor
+Sessions     pickit sessions | new NAME | use NAME
+Extract      pickit extract 1,3-5 --branch topic [--squash "Subject"] [--test "npm test"]
+Export       pickit export 1.2,3.1.2 > changes.patch
+Recover      pickit undo 2 | restore BACKUP_NUMBER
+Integrate    pickit hook [--include-prompt] < event.json
+
+Select a turn, turn.file, turn.file.hunk or inclusive range.
+Extract (alias commit), undo and restore preview first. Add --apply to execute.
+Use --json for machine-readable results and --allow-sensitive only after review.`);
+  const cwd = process.cwd();
+  if (cmd === "demo") console.log("Demo repository:", demo());
   const dir = setup();
   function locked<T>(fn: (s: Session) => T) {
     const lock = join(dir, "lock");
@@ -25,12 +48,36 @@ pickit hook [--include-prompt] < event.json\npickit dashboard (default) · selec
       throw Error("Pickit is busy. Check " + lock);
     }
     try {
-      return fn(new Session(dir, cmd === "init"));
+      return fn(
+        new Session(
+          dir,
+          ["init", "dashboard", "new", "start", "run"].includes(cmd),
+        ),
+      );
     } finally {
       rmdirSync(lock);
     }
   }
-  if (cmd === "dashboard") {
+  if (cmd === "run") {
+    const [label, separator, command, ...argv] = args;
+    if (separator !== "--" || !command)
+      throw Error('Usage: pickit run "Label" -- command [args...]');
+    const marker = locked((s) => {
+      s.start(label);
+      return JSON.stringify(s.state.active);
+    });
+    const result = spawnSync(command, argv, { cwd, stdio: "inherit" });
+    locked((s) => {
+      if (JSON.stringify(s.state.active) !== marker)
+        throw Error("Marker changed while running. Inspect pickit history.");
+      s.checkpoint();
+      console.error("Saved turn", s.state.turns.length);
+    });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    return;
+  }
+  if (cmd === "dashboard" || cmd === "demo") {
     locked(() => {});
     const secret = randomBytes(32).toString("hex");
     let host = "";
@@ -72,17 +119,47 @@ pickit hook [--include-prompt] < event.json\npickit dashboard (default) · selec
           body += chunk;
           if (body.length > 1000000) throw Error("Request too large");
         }
-        const { action, selection, branch, token } = JSON.parse(body);
+        const {
+          action,
+          selection,
+          branch,
+          token,
+          revision,
+          label,
+          messages,
+          squash,
+          allowSensitive,
+        } = JSON.parse(body);
         if (
           token !== undefined &&
           (!/^[0-9a-f]{64}$/.test(token) || typeof token !== "string")
         )
           throw Error("Invalid preview");
-        const data = locked((s) =>
-          action === "history"
-            ? s.history()
-            : s.plan({ action, selection, branch }, token),
-        );
+        const data = locked((s) => {
+          if (action === "history")
+            return revision === s.revision()
+              ? { unchanged: true }
+              : { ...s.history(), demo: cmd === "demo" };
+          if (revision !== s.revision())
+            throw Error("Session changed. Refresh before continuing.");
+          switch (action) {
+            case "start":
+              s.start(label);
+              return {};
+            case "checkpoint":
+              s.checkpoint();
+              return {};
+            case "new":
+            case "use":
+              s.switchTo(label, action === "new");
+              return {};
+            default:
+              return s.plan(
+                { action, selection, branch, messages, squash, allowSensitive },
+                token,
+              );
+          }
+        });
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify(data));
       } catch (e) {
@@ -106,6 +183,43 @@ pickit hook [--include-prompt] < event.json\npickit dashboard (default) · selec
           JSON.parse(readFileSync(0, "utf8")),
           args.includes("--include-prompt"),
         );
+      case "sessions":
+        return console.log(
+          sessions(dir)
+            .map((n) => (n === s.name ? "* " : "  ") + n)
+            .join("\n"),
+        );
+      case "new":
+      case "use":
+        return console.log(
+          "Current session:",
+          s.switchTo(args[0], cmd === "new").name,
+        );
+      case "status": {
+        const info = {
+          session: s.name,
+          base: s.state.base,
+          head: git("rev-parse", "HEAD"),
+          turns: s.state.turns.length,
+          backups: s.state.backups.length,
+          recording: s.state.active?.label || null,
+        };
+        return console.log(
+          args.includes("--json")
+            ? JSON.stringify(info)
+            : [
+                info.session,
+                info.turns + " turns",
+                info.backups + " backups",
+                info.recording ? "Recording: " + info.recording : "Idle",
+                info.base === info.head
+                  ? ""
+                  : "HEAD changed. Use pickit new <name>.",
+              ]
+                .join(" · ")
+                .replace(/ · $/, ""),
+        );
+      }
       case "init":
         return console.log("Session base", s.state.base);
       case "doctor":
@@ -133,6 +247,11 @@ pickit hook [--include-prompt] < event.json\npickit dashboard (default) · selec
         if (args.includes("--json")) return console.log(JSON.stringify(data));
         for (const t of data.turns) {
           console.log(t.id, t.start, t.label);
+          if (t.outside.length)
+            console.log(
+              "  Outside recording (excluded):",
+              t.outside.map((p) => JSON.stringify(p)).join(", "),
+            );
           for (const f of t.files)
             console.log(
               " ",
@@ -148,25 +267,27 @@ pickit hook [--include-prompt] < event.json\npickit dashboard (default) · selec
         return;
       }
       case "diff": {
-        const t = s.state.turns[Number(args[0] || s.state.turns.length) - 1];
+        const index =
+          Number(args.find((a) => a !== "--before") || s.state.turns.length) -
+          1;
+        if (args.includes("--before"))
+          return process.stdout.write(s.diff(...s.outside(index)));
+        const t = s.state.turns[index];
         if (!t) throw Error("Turn not found");
         return process.stdout.write(s.diff(t.before, t.after));
       }
+      case "export":
       case "extract":
       case "commit":
       case "undo":
       case "restore": {
-        const request: Request = {
-          action: cmd,
-          selection: args[0]?.split(",") || [],
-          branch: option("--branch"),
-          test: option("--test"),
-        };
-        if (args.includes("--test") && !request.test)
-          throw Error("Missing test command");
-        const p = s.plan(request, args.includes("--apply") ? "cli" : undefined);
+        const { req, apply, json } = options(cmd, args);
+        const p = s.plan(req, apply ? "cli" : undefined);
+        if (p.patch)
+          return process.stdout.write(Buffer.from(p.patch, "base64"));
+        if (json) return console.log(JSON.stringify(p));
         console.log(
-          p.commits.join("\n"),
+          p.stat + "\n",
           p.diff,
           p.applied
             ? "Applied " + (p.branch || cmd)

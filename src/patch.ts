@@ -3,9 +3,9 @@ export function files(patch: Buffer, id: number) {
   if (!patch.length) return [];
   return patch
     .toString("latin1")
-    .split(/(?=^diff --git )/m)
+    .split(/(?<=\n)(?=diff --git )/)
     .map((raw, i) => {
-      const parts = raw.split(/(?=^@@ )/m),
+      const parts = raw.split(/(?<=\n)(?=@@ )/),
         header = parts.shift()!;
       const atomic =
         !parts.length ||
@@ -24,15 +24,15 @@ export function files(patch: Buffer, id: number) {
         .replace(/["\t]+$/, "");
       return {
         title,
-        status: header.includes("new file mode")
+        status: /^new file mode /m.test(header)
           ? "Added"
-          : header.includes("deleted file mode")
+          : /^deleted file mode /m.test(header)
             ? "Deleted"
             : "Modified",
         hunks: (atomic ? [raw] : parts).map((body, j) => ({
           key: [id, i + 1, j + 1].join("."),
           bytes: Buffer.from(atomic ? body : header + body, "latin1"),
-          text: header.includes("GIT binary patch")
+          text: /^GIT binary patch$/m.test(header)
             ? "Binary file"
             : Buffer.from(
                 atomic ? parts.join("") || header : body,

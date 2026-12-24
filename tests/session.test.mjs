@@ -457,3 +457,21 @@ test("dashboard history cache contains counts without source text", (t) => {
   assert.match(s.details(0)[0].hunks[0].text, /sensitive data/);
   assert.deepEqual(s.history(cache), h);
 });
+test("renaming a turn updates local history and preserves saved patches", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("a", "hello"));
+  s.saveSelection("keep", ["1"]);
+  const req = { action: "check", selection: ["@keep"] };
+  const before = s.plan(req).diff;
+  const revision = s.revision();
+  for (const label of [" ", "x".repeat(241), "one\ntwo", "one\0two"])
+    assert.throws(() => s.renameTurn(1, label));
+  assert.throws(() => s.renameTurn(2, "missing"));
+  assert.equal(s.revision(), revision);
+  s.renameTurn(1, "  Private label  ");
+  const reopened = new Session(setup());
+  assert.notEqual(reopened.revision(), revision);
+  assert.equal(reopened.history().turns[0].label, "Private label");
+  assert.equal(reopened.plan(req).diff, before);
+  assert.equal(read("a"), "hello");
+});

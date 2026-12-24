@@ -42,6 +42,12 @@ test("record a subprocess, preserve failures and parse CLI output safely", (t) =
     JSON.parse(pick("history", "--json").stdout).turns[0].label,
     "Try something",
   );
+  assert.equal(pick("label", "1", "Write output").status, 0);
+  assert.equal(
+    JSON.parse(pick("history", "--json").stdout).turns[0].label,
+    "Write output",
+  );
+  assert.equal(pick("label", "1", "").status, 1);
   const raw = pick("export", "1").stdout;
   assert.match(raw, /^diff --git/);
   assert.equal(pick("export", "1", "--output", "saved.patch").status, 0);

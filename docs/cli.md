@@ -13,6 +13,7 @@ Run `pickit` for the dashboard, `pickit demo` for a temporary repository or `pic
 | `pickit cancel` | Clear the open marker, leaving files untouched. |
 | `pickit run "label" -- executable arg` | Run a foreground command in your current directory without a shell. Checkpoint even after failure, returning the child exit status for normal exits. |
 | `pickit status --json` | Report the session, base, HEAD, turn count, backup count and open marker. |
+| `pickit label 2 "Clarify error handling"` | Rename a recorded turn locally using a single line of up to 240 characters. The patch, saved selections and existing commits stay the same. |
 | `pickit history --json` | Include all recorded diffs and labels. This output can contain secrets. |
 | `pickit diff 3` | Print the original patch for turn 3. Default is the latest turn. |
 | `pickit diff 3 --before` | Print changes between turn 2 and the start of 3. For turn 1, compare with the session base. |
@@ -24,6 +25,19 @@ Run a single writer. Avoid combining hooks and the run wrapper. If a child commi
 Use `pickit sessions`, `pickit new search-v2` and `pickit use default`. Names use up to 48 lowercase letters, digits, hyphens or underscores and start with a letter or digit. A session records a base commit. Switching sessions changes the active timeline for this worktree. It never switches Git branches or restores files. Finish an open turn first.
 
 Version 0.1 recordings remain in the default session. Keep the original base reachable in Git. You may extract from an older session even when HEAD has moved. New recordings, undo and restore require the matching base.
+
+## Review changes in the dashboard
+
+Opening a turn shows its diff. The highlighted turn is the one you are reading. Only checked edits go into a branch or patch. A dash in a checkbox means some of its changes are selected. A review mark tracks progress independently.
+
+- Press **/** to search turn labels and paths. Use **J** and **K** to move through matching turns, **S** to toggle the current turn and **R** to mark it reviewed. **N** clears filters and jumps to the next unreviewed turn.
+- Press **F** or click **Find** to search the current turn’s file paths and added or removed lines. Results group matching lines into selectable blocks. Open a row to see the context. Checking a result includes the entire block.
+- Press **D** to switch between split and unified changes. Narrow screens, added files and deleted files use the full width. A shaded fragment highlights a difference inside a line.
+- Click the selection count to inspect all checked files, including hidden search results. **Ctrl+Z** or **⌘Z** reverses checkbox changes. Add **Shift** to redo. Up to 40 steps are available until a reload, session switch or successful branch creation, undo or restore.
+- **Undo** in the action bar reverses edits in your current files after a preview and confirmation. **Recovery** lists backups. Use **Clear selection** to uncheck boxes without touching files.
+- **E** opens branch setup, **?** opens Help and **Escape** closes a dialog. On a phone, use **Browse turns** for the sidebar and **…** for additional actions.
+
+The current turn, review marks and checked blocks survive a refresh in the same tab. Use a saved selection for work you want to resume after the dashboard server restarts.
 
 ## Build a reusable selection
 

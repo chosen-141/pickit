@@ -103,6 +103,20 @@ export class Session extends Store {
     activate(this.dir, next.name);
     return next;
   }
+  renameTurn(id: number, label: string) {
+    const turn = this.state.turns[id - 1];
+    if (!Number.isSafeInteger(id) || !turn)
+      throw Error("Choose a recorded turn number.");
+    if (
+      typeof label !== "string" ||
+      !label.trim() ||
+      label.length > 240 ||
+      /[\r\n\0]/.test(label)
+    )
+      throw Error("Use a single line with 1–240 characters.");
+    turn.label = label.trim();
+    this.save();
+  }
   revision() {
     return createHash("sha256")
       .update(
@@ -110,6 +124,7 @@ export class Session extends Store {
           this.name,
           this.state,
           git("rev-parse", "HEAD"),
+          git("branch", "--show-current"),
           sessions(this.dir),
         ]),
       )
@@ -267,6 +282,7 @@ export class Session extends Store {
       sessions: sessions(this.dir),
       revision: this.revision(),
       head: git("rev-parse", "HEAD"),
+      branch: git("branch", "--show-current"),
       turns: this.state.turns.map((t, i) => ({
         ...t,
         id: i + 1,
@@ -431,6 +447,7 @@ export class Session extends Store {
       );
       this.test(tip, req.test);
     }
+    let tip: string | undefined;
     if (confirm) {
       if (confirm !== token && confirm !== "cli")
         throw Error("Preview changed. Review again.");
@@ -453,6 +470,7 @@ export class Session extends Store {
           head = this.cmd("commit-tree", tree, "-p", head, "-m", message);
         if (req.test) this.test(head, req.test);
         this.publish(head, base, branch!);
+        tip = head;
       }
     }
     return {
@@ -468,6 +486,7 @@ export class Session extends Store {
           : patch.toString(),
       branch,
       applied: !!confirm,
+      tip,
       patch: action === "export" ? patch.toString("base64") : undefined,
       stat: this.cmd(
         "diff",

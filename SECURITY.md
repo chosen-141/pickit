@@ -8,6 +8,8 @@ Snapshots include tracked files and nonignored untracked files. Ignore secrets b
 
 Stop Pickit before archiving the entire pickit directory privately. Removing it loses session history and backups. Git garbage collection can prune a detached base or its objects, so retain the base commit on a normal branch. Keep independent backups. After a crash inspect git status and history before removing an abandoned empty lock directory.
 
+The dashboard keeps its access token and review state in browser session storage. Review drafts use turn numbers and block IDs. The theme and diff layout use local storage. The browser can restore session data when reopening tabs. Close the tab and stop the server when finished on a shared device. Fonts are bundled locally.
+
 Exports and extracted commits can contain secrets, even in deleted lines and intermediate commits. Filename checks are advisory. The dashboard sends session data to your local browser. Downloads, redirected output and clipboard contents may remain after shutdown. A run wrapper executes the supplied command directly. Test worktrees share Git metadata with the original repository and do not sandbox untrusted scripts.
 
 Saved selections reference local hunk IDs and patch digests. They do not redact the underlying snapshots. Checks, exported patches, CLI JSON, and the recording inspector can reveal private code. Treat preview tokens as local consistency checks. They are not authentication credentials. Three-way replay uses Git merge behavior, so only use trusted repositories and Git configuration.

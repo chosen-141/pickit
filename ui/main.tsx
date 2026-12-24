@@ -1,11 +1,36 @@
 import {
+  useWorkspace,
+  Guide,
+  Lesson,
+  Receipt,
+  SelectionList,
+  Welcome,
+} from "./workspace.js";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  BookOpen,
+  CheckCheck,
+  PanelLeft,
+  Undo2,
+  Redo2,
+  SquareCheck,
+  Pencil,
+  ChevronUp,
+  CircleCheck,
+  MoreHorizontal,
+  FolderOpen,
+  Play,
+  ArrowDown,
+} from "lucide-react";
+import {
   Explorer,
   Selections,
   Summary,
   type Saved,
   type Preview,
 } from "./explorer.js";
-import { Diff, stats, Modal, Patch } from "./review.js";
+import { FindChange, Diff, stats, Modal, Patch } from "./review.js";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -43,7 +68,7 @@ import "./style.css";
 
 type Hunk = { key: string; text: string; added?: number; removed?: number };
 type FileChange = { title: string; status: string; hunks: Hunk[] };
-type Turn = {
+export type Turn = {
   outside: string[];
   id: number;
   label: string;
@@ -51,6 +76,7 @@ type Turn = {
   files: FileChange[];
 };
 type Data = {
+  branch: string;
   base: string;
   saved?: Saved[];
   branches: string[];
@@ -84,6 +110,13 @@ async function api(payload: object) {
 const keys = (t: Turn) => t.files.flatMap((f) => f.hunks.map((h) => h.key));
 const two = (id: number) => String(id).padStart(2, "0");
 const noun = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
+function suggestedBranch(branches: string[]) {
+  const taken = new Set(branches);
+  let suffix = 1;
+  while (taken.has("feature/picked" + (suffix === 1 ? "" : "-" + suffix)))
+    suffix++;
+  return "feature/picked" + (suffix === 1 ? "" : "-" + suffix);
+}
 function App() {
   const [suggestedDiff, display] = useState<Hunk[]>([]);
   const [mode, browse] = useState<"Timeline" | "Files">("Timeline"),
@@ -98,14 +131,13 @@ function App() {
     }>();
   const pendingPath = useRef("");
   const [data, set] = useState<Data>(),
-    [current, open] = useState(0),
-    [selected, select] = useState<string[]>([]);
+    [receipt, setReceipt] = useState<{ tip: string; base: string }>();
   const [modal, show] = useState(""),
     [branch, name] = useState("feature/picked"),
     [preview, review] = useState<Preview>(),
     [error, warn] = useState(""),
     [busy, wait] = useState(false),
-    [light, theme] = useState(localStorage.theme === "light"),
+    [light, theme] = useState(localStorage.theme !== "dark"),
     [backup, recover] = useState(""),
     [notice, notify] = useState(""),
     [expanded, expand] = useState(true);
@@ -119,8 +151,84 @@ function App() {
     [subject, title] = useState(""),
     [allow, approve] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
-  const turn = data?.turns[current],
-    all = data?.turns ?? [];
+  const all = data?.turns ?? [];
+  const {
+    current,
+    open,
+    selected,
+    select,
+    reviewed,
+    mark,
+    move,
+    canUndo,
+    canRedo,
+  } = useWorkspace(
+    data
+      ? "pickit:" + auth.slice(0, 16) + ":" + data.base + ":" + data.name
+      : undefined,
+    all.flatMap(keys),
+    all.length,
+  );
+  const [demoTips, tips] = useState(sessionStorage.demoTips !== "hidden"),
+    [compact, shrink] = useState(matchMedia("(max-width: 760px)").matches),
+    [mobileList, list] = useState(false),
+    [sidebar, showSide] = useState(true);
+  const turn = all[current];
+  useEffect(() => {
+    if (notice || (error && !modal)) {
+      list(false);
+      document.querySelector("main")?.scrollTo(0, 0);
+    }
+  }, [notice, error, modal]);
+  useEffect(() => {
+    if (!modal) return;
+    if (error)
+      document
+        .querySelector("dialog [role=alert]")
+        ?.scrollIntoView({ block: "nearest" });
+    else if (preview)
+      document
+        .querySelector("dialog .resultSummary")
+        ?.scrollIntoView({ block: "nearest" });
+    else document.querySelector("dialog")?.scrollTo(0, 0);
+  }, [modal, error, preview]);
+  const split = !(unified || compact);
+  const chosen = new Set(selected);
+  const filesSelected = new Set(
+    all.flatMap((t) =>
+      t.files
+        .filter((f) => f.hunks.some((h) => chosen.has(h.key)))
+        .map((f) => f.title),
+    ),
+  ).size;
+  useEffect(() => {
+    const media = matchMedia("(max-width: 760px)");
+    const resize = () => shrink(media.matches);
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  function nextPending() {
+    const next = [...all.slice(current + 1), ...all.slice(0, current + 1)].find(
+      (t) => !reviewed.includes(t.id),
+    );
+    if (next) {
+      filter(false);
+      search("");
+      go(next.id);
+    }
+  }
+  function example(ids: number[]) {
+    select(all.filter((t) => ids.includes(t.id)).flatMap(keys));
+    search("");
+    filter(false);
+    browse("Timeline");
+    go(ids[0]);
+    notify(
+      ids.length === 1
+        ? "Choose Check to see which earlier edit this turn needs."
+        : "Choose Extract branch to preview two commits. The keyboard shortcut stays out.",
+    );
+  }
   const revision = data?.revision,
     turnId = turn?.id;
   useEffect(() => {
@@ -159,7 +267,6 @@ function App() {
       );
     else pendingPath.current = path;
   }
-  const chosen = new Set(selected);
   const turns = all.filter((t) => keys(t).some((k) => chosen.has(k)));
   const visible = (only ? turns : all).filter((t) =>
     [t.label, "#" + t.id, ...t.files.map((f) => f.title)].some((value) =>
@@ -170,15 +277,25 @@ function App() {
   const blocked = !!data?.active || !selected.length || busy;
   function go(id: number) {
     open(id - 1);
+    list(false);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("turn-" + id)
+        ?.scrollIntoView({ block: "nearest" }),
+    );
     expand(true);
     fold([]);
   }
   function toggle(group: string[]) {
-    select((prev) =>
-      group.every((k) => prev.includes(k))
-        ? prev.filter((k) => !group.includes(k))
-        : [...new Set([...prev, ...group])],
-    );
+    select((prev) => {
+      const picked = new Set(prev);
+      if (group.every((k) => picked.has(k))) {
+        for (const key of group) picked.delete(key);
+      } else {
+        for (const key of group) picked.add(key);
+      }
+      return [...picked];
+    });
   }
   function box(group: string[], label: string) {
     const count = group.filter((k) => chosen.has(k)).length;
@@ -197,6 +314,7 @@ function App() {
   }
   function dialog(value: string) {
     show(value);
+    setReceipt(undefined);
     suggest([]);
     inspect(undefined);
     showNet(value === "Check");
@@ -204,7 +322,7 @@ function App() {
     review(undefined);
     warn("");
     notify("");
-    describe("");
+    describe(value === "Label" ? (turn?.label ?? "") : "");
     approve(false);
     combine(false);
     edit({});
@@ -222,15 +340,18 @@ function App() {
       });
       if (next.unchanged) return;
       if (data && next.name !== data.name) {
-        clear();
+        filter(false);
         search("");
-        go(1);
+        list(false);
+        fold([]);
       }
       if (
         latest ||
         (data?.active && !next.active && next.turns.length > all.length)
       )
         go(Math.max(1, next.turns.length));
+      if (!data || data.name !== next.name)
+        name(suggestedBranch(next.branches));
       set(next);
       if (force) warn("");
     } catch (e) {
@@ -244,6 +365,17 @@ function App() {
     }, 4000);
     function key(e: KeyboardEvent) {
       if (
+        !modal &&
+        !busy &&
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "z" &&
+        !(e.target instanceof HTMLInputElement && e.target.type !== "checkbox")
+      ) {
+        e.preventDefault();
+        move(!e.shiftKey);
+        return;
+      }
+      if (
         busy ||
         modal ||
         (e.target instanceof HTMLInputElement &&
@@ -255,7 +387,9 @@ function App() {
         return;
       if (e.key === "/") {
         e.preventDefault();
-        searchInput.current?.focus();
+        showSide(true);
+        list(true);
+        requestAnimationFrame(() => searchInput.current?.focus());
       }
       if (e.key === "?") dialog("Shortcuts");
       if (e.key === "j" || e.key === "k") {
@@ -268,6 +402,10 @@ function App() {
             ?.scrollIntoView({ block: "nearest" });
         }
       }
+      if (e.key === "f" && activeFiles?.length) dialog("Find in turn");
+      if (e.key === "r" && turn) mark(turn.id);
+      if (e.key === "n") nextPending();
+      if (e.key === "Escape") list(false);
       if (e.key === "s" && turn) toggle(keys(turn));
       if (e.key === "e" && !blocked) dialog("Extract");
       if (e.key === "d") switchLayout(!unified);
@@ -295,14 +433,25 @@ function App() {
           : undefined,
         revision: data?.revision,
         label: value,
-        selection: action === "restore" ? [backup] : selected,
+        selection:
+          action === "restore"
+            ? [backup]
+            : action === "label"
+              ? [String(turnId)]
+              : selected,
         branch: action === "extract" ? branch : undefined,
         messages: action === "extract" && !squash ? messages : undefined,
         squash: squash && action === "extract" ? subject : undefined,
         allowSensitive: allow,
         token: action === "check" ? undefined : preview?.token,
       });
-      if (action === "load") {
+      if (action === "label") {
+        dialog("");
+        await refresh(true);
+        notify("Turn renamed. Existing commits are unchanged.");
+      } else if (action === "outside") {
+        inspect(p.diff);
+      } else if (action === "load") {
         select(p.ids);
         filter(true);
         search("");
@@ -364,7 +513,12 @@ function App() {
                 ". Your checkout is unchanged."
             : "Working tree updated. Find your backup in Recovery.",
         );
-        clear();
+        if (action === "extract") {
+          setReceipt({ tip: p.tip, base: p.base });
+          name(suggestedBranch([...(data?.branches ?? []), branch]));
+        }
+        select([], true);
+        filter(false);
         await refresh(true);
       }
     } catch (e) {
@@ -396,6 +550,7 @@ function App() {
     }
   }
   async function copyIds() {
+    dialog("");
     const ids = turns
       .flatMap((t) =>
         keys(t).every((k) => chosen.has(k))
@@ -413,9 +568,16 @@ function App() {
   const recording = data?.active;
   const conflict = error.includes("Potential secrets");
   return (
-    <div className={light ? "app light" : "app"}>
+    <div
+      className={
+        "app " +
+        (light ? "light" : "dark") +
+        (mobileList ? " showList" : "") +
+        (sidebar ? "" : " focusMode")
+      }
+    >
       <header>
-        <strong>
+        <strong className="brand">
           <svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true">
             <rect width="40" height="40" rx="11" fill="#70e7bc" />
             <g
@@ -435,16 +597,23 @@ function App() {
         <div className="repo">
           <FolderGit2 />
           {data?.repo}
-          <span>/</span>
-          <GitCommitHorizontal />
-          {data?.base.slice(0, 7)}
+          <ChevronRight />
+          <span
+            className="branchTag"
+            title={"Current branch · HEAD " + data?.head}
+          >
+            <GitBranch />
+            {data?.branch || "Detached HEAD"}
+          </span>
         </div>
         <button
           type="button"
+          title="Manage sessions"
           className="sessions"
           onClick={() => dialog("Sessions")}
         >
           <Layers />
+          <span className="sessionLabel">Session </span>
           {data?.name || "Sessions"}
           <ChevronDown />
         </button>
@@ -476,10 +645,11 @@ function App() {
         </button>
         <button
           type="button"
-          title="Keyboard shortcuts"
+          title="Guide and keyboard shortcuts"
           onClick={() => dialog("Shortcuts")}
         >
-          <Keyboard />
+          <BookOpen />
+          <span>Help</span>
         </button>
         <button
           type="button"
@@ -491,9 +661,30 @@ function App() {
         >
           {light ? <Moon /> : <Sun />}
         </button>
+        {recording ? (
+          <button
+            type="button"
+            className="record"
+            disabled={busy}
+            onClick={() => submit("checkpoint")}
+          >
+            <Square />
+            Finish turn
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="record"
+            disabled={busy || !data}
+            onClick={() => dialog(changedBase ? "Sessions" : "Start")}
+          >
+            <Plus />
+            {changedBase ? "New session" : "New turn"}
+          </button>
+        )}
       </header>
       <section>
-        <aside>
+        <aside aria-label="Recorded work">
           <div className="heading">
             <div className="navMode">
               {(["Timeline", "Files"] as const).map((tab) => (
@@ -511,42 +702,23 @@ function App() {
               ))}
             </div>
             <div className="spacer" />
-            {recording ? (
-              <button
-                type="button"
-                className="record"
-                disabled={busy}
-                onClick={() => submit("checkpoint")}
-              >
-                <Square />
-                Finish turn
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="record"
-                disabled={busy || !data}
-                onClick={() => dialog(changedBase ? "Sessions" : "Start")}
-              >
-                <Plus />
-                {changedBase ? "New session" : "New turn"}
-              </button>
-            )}
-          </div>
-          {recording && (
             <button
+              className="desktop"
               type="button"
-              className="recording"
-              onClick={() => {
-                dialog("Recording");
-                void submit("peek");
-              }}
+              title="Hide sidebar"
+              onClick={() => showSide(false)}
             >
-              <Circle />
-              Recording · {recording.label}
-              <ScanEye />
+              <PanelLeft />
             </button>
-          )}
+            <button
+              className="mobile"
+              type="button"
+              onClick={() => list(false)}
+            >
+              Diff
+              <ChevronRight />
+            </button>
+          </div>
           <div className="search">
             <Search />
             <input
@@ -579,91 +751,162 @@ function App() {
               Selected
             </button>
           </div>
-          {mode === "Files" ? (
-            <Explorer
-              turns={all}
-              query={query}
-              only={only}
-              chosen={chosen}
-              box={box}
-              visit={visit}
-            />
-          ) : (
-            <>
-              {!visible.length && (
-                <p>
-                  {all.length
-                    ? "No matching turns. Clear the search or selection filter."
-                    : "Your recorded turns will appear here."}
-                </p>
-              )}
-              {visible.map((t) => (
-                <article
-                  id={"turn-" + t.id}
-                  key={t.id}
-                  className={t === turn ? "active" : ""}
-                >
-                  <div className="card">
-                    {box(keys(t), "Select turn " + t.id)}
-                    <button
-                      type="button"
-                      aria-expanded={t === turn && expanded}
-                      onClick={() => {
-                        if (t === turn) expand(!expanded);
-                        else go(t.id);
-                      }}
-                    >
-                      <div>
-                        <small>
-                          #{two(t.id)}　{" "}
-                          {new Date(t.start).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </small>
-                        <div className="label">{t.label}</div>
-                        <small>
-                          {noun(t.files.length, "file")}　
-                          {stats(t.files.flatMap((f) => f.hunks))}
-                        </small>
-                      </div>
-                      {t === turn && expanded ? (
-                        <ChevronDown />
-                      ) : (
-                        <ChevronRight />
-                      )}
-                    </button>
-                  </div>
-                  {t === turn &&
-                    expanded &&
-                    t.files.map((f) => (
-                      <div key={f.title} className="tree">
-                        {box(
-                          f.hunks.map((h) => h.key),
-                          "Select " + f.title,
+          <div className="turnList">
+            {mode === "Files" ? (
+              <Explorer
+                turns={all}
+                query={query}
+                only={only}
+                chosen={chosen}
+                box={box}
+                visit={visit}
+              />
+            ) : (
+              <>
+                {!visible.length && (
+                  <p>
+                    {all.length
+                      ? "No matching turns. Clear the search or selection filter."
+                      : "Your recorded turns will appear here."}
+                  </p>
+                )}
+                {visible.map((t) => (
+                  <article
+                    id={"turn-" + t.id}
+                    key={t.id}
+                    className={t === turn ? "active" : ""}
+                  >
+                    <div className="card">
+                      {box(keys(t), "Select turn " + t.id)}
+                      <button
+                        type="button"
+                        aria-expanded={t === turn && expanded}
+                        onClick={() => {
+                          if (t === turn && !compact) expand(!expanded);
+                          else go(t.id);
+                        }}
+                      >
+                        <div>
+                          <small>
+                            <span className="turnNumber">Turn {two(t.id)}</span>
+                            {reviewed.includes(t.id) && (
+                              <span className="done" title="Reviewed">
+                                <CircleCheck /> Reviewed
+                              </span>
+                            )}
+                            <span className="spacer" />
+                            {new Date(t.start).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </small>
+                          <div className="label">{t.label}</div>
+                          <small>
+                            {noun(t.files.length, "file")}　
+                            {stats(t.files.flatMap((f) => f.hunks))}
+                          </small>
+                        </div>
+                        {t === turn && expanded ? (
+                          <ChevronDown />
+                        ) : (
+                          <ChevronRight />
                         )}
-                        <button
-                          type="button"
-                          onClick={() => visit(t.id, f.title)}
-                        >
-                          <FileCode2 />
-                          {f.title}
-                        </button>
-                        <span className={f.status}>{f.status[0]}</span>
-                      </div>
-                    ))}
-                </article>
-              ))}
-            </>
+                      </button>
+                    </div>
+                    {t === turn &&
+                      expanded &&
+                      t.files.map((f) => (
+                        <div key={f.title} className="tree">
+                          {box(
+                            f.hunks.map((h) => h.key),
+                            "Select " + f.title,
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => visit(t.id, f.title)}
+                          >
+                            <FileCode2 />
+                            {f.title}
+                          </button>
+                          <span className={f.status}>{f.status[0]}</span>
+                        </div>
+                      ))}
+                  </article>
+                ))}
+              </>
+            )}
+          </div>
+          {!!all.length && (
+            <div className="progress">
+              <div>
+                <CheckCheck />
+                {reviewed.length} of {all.length} reviewed
+                <div className="spacer" />
+                <button
+                  type="button"
+                  disabled={reviewed.length === all.length}
+                  onClick={nextPending}
+                >
+                  Next unreviewed
+                  <ArrowRight />
+                </button>
+              </div>
+              <progress
+                aria-label="Review progress"
+                max={all.length}
+                value={reviewed.length}
+              />
+            </div>
           )}
         </aside>
         <main key={data?.name + String(current)}>
-          {data?.demo && (
-            <p className="guide">
-              <ShieldCheck />
-              Demo · Try turns 1 and 3 together, or check turn 4 alone to find
-              its missing edit.
-            </p>
+          <div className="mobile mobileNav">
+            <button type="button" onClick={() => list(true)}>
+              <PanelLeft />
+              Browse turns ({all.length})
+            </button>
+            <div className="spacer" />
+            <button type="button" onClick={() => dialog("Shortcuts")}>
+              Help
+            </button>
+          </div>
+          {!sidebar && (
+            <button
+              className="desktop reveal"
+              type="button"
+              onClick={() => showSide(true)}
+            >
+              <PanelLeft />
+              Show sidebar
+            </button>
+          )}
+          {data?.demo &&
+            data.name === "default" &&
+            all.length >= 4 &&
+            demoTips && (
+              <Lesson
+                choose={example}
+                dismiss={() => {
+                  tips(false);
+                  sessionStorage.demoTips = "hidden";
+                }}
+              />
+            )}
+          {recording && (
+            <button
+              type="button"
+              className="live"
+              onClick={() => {
+                dialog("Recording");
+                void submit("peek");
+              }}
+            >
+              <Circle />
+              Recording · {recording.label}
+              <span className="spacer" />
+              <ScanEye />
+              Inspect
+            </button>
           )}
           {changedBase && (
             <p className="guide">
@@ -675,11 +918,19 @@ function App() {
             <p role="status" className="success">
               <Check />
               {notice}
-              <button type="button" title="Dismiss" onClick={() => notify("")}>
+              <button
+                type="button"
+                title="Dismiss"
+                onClick={() => {
+                  notify("");
+                  setReceipt(undefined);
+                }}
+              >
                 <X />
               </button>
             </p>
           )}
+          {receipt && <Receipt {...receipt} />}
           {error && !modal && (
             <p role="alert" className="error">
               {error}
@@ -688,10 +939,54 @@ function App() {
           {turn ? (
             <>
               <div className="eyebrow">
-                TURN {two(turn.id)}　 /　{" "}
-                {new Date(turn.start).toLocaleString()}
+                <span className="tag">Turn {two(turn.id)}</span>
+                <time dateTime={turn.start}>
+                  {new Date(turn.start).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </time>
+                <div className="spacer" />
+                <button
+                  type="button"
+                  className="reviewButton"
+                  aria-pressed={reviewed.includes(turn.id)}
+                  onClick={() => mark(turn.id)}
+                >
+                  <CircleCheck />
+                  {reviewed.includes(turn.id) ? "Reviewed" : "Mark reviewed"}
+                </button>
+                <button
+                  type="button"
+                  className="outline"
+                  title="Previous turn"
+                  disabled={current === 0}
+                  onClick={() => go(turn.id - 1)}
+                >
+                  <ChevronLeft />
+                </button>
+                <button
+                  type="button"
+                  className="outline"
+                  title="Next turn"
+                  disabled={current === all.length - 1}
+                  onClick={() => go(turn.id + 1)}
+                >
+                  <ChevronRight />
+                </button>
               </div>
-              <h1>{turn.label}</h1>
+              <h1>
+                {turn.label}
+                <button
+                  type="button"
+                  title="Rename turn"
+                  onClick={() => dialog("Label")}
+                >
+                  <Pencil />
+                </button>
+              </h1>
               {!!turn.outside.length && (
                 <details className="outside">
                   <summary>
@@ -704,13 +999,52 @@ function App() {
                     Only edits inside this turn are selectable.
                   </p>
                   <pre>{turn.outside.join("\n")}</pre>
+                  <button
+                    type="button"
+                    className="outline"
+                    onClick={() => {
+                      dialog("Excluded edits");
+                      void submit("outside", String(turn.id));
+                    }}
+                  >
+                    Inspect excluded edits
+                  </button>
                 </details>
               )}
               <div className="meta">
-                {noun(turn.files.length, "file")} changed　
+                <span>{noun(turn.files.length, "file")} changed</span>
                 {stats(turn.files.flatMap((f) => f.hunks))}
                 <div className="spacer" />
-                <div className="modes">
+                {!!turn.files.length && (
+                  <button
+                    type="button"
+                    disabled={!activeFiles}
+                    title="Find in turn"
+                    aria-label="Find in turn"
+                    onClick={() => dialog("Find in turn")}
+                  >
+                    <Search />
+                    <span className="desktop">Find</span>
+                  </button>
+                )}
+                {!!turn.files.length && (
+                  <button
+                    type="button"
+                    title="Collapse or expand all files"
+                    onClick={() =>
+                      fold(
+                        collapsed.length === turn.files.length
+                          ? []
+                          : turn.files.map((f) => f.title),
+                      )
+                    }
+                  >
+                    {collapsed.length === turn.files.length
+                      ? "Expand all"
+                      : "Collapse all"}
+                  </button>
+                )}
+                <div className="modes desktop">
                   <button
                     type="button"
                     aria-pressed={!unified}
@@ -732,12 +1066,22 @@ function App() {
               {!activeFiles && <p>Loading changes…</p>}
               {activeFiles?.map((f) => {
                 const hidden = collapsed.includes(f.title);
+                const sideBySide = split && f.status === "Modified";
                 const previous = all
                   .slice(0, current)
                   .reverse()
                   .find((t) => t.files.some((file) => file.title === f.title));
                 return (
-                  <div key={f.title} className="file" id={"file-" + f.title}>
+                  <div
+                    key={f.title}
+                    className={
+                      "file" +
+                      (f.hunks.every((h) => chosen.has(h.key))
+                        ? " included"
+                        : "")
+                    }
+                    id={"file-" + f.title}
+                  >
                     <div className="bar">
                       {box(
                         f.hunks.map((h) => h.key),
@@ -755,6 +1099,7 @@ function App() {
                         }
                       >
                         {hidden ? <ChevronRight /> : <ChevronDown />}
+                        <FileCode2 />
                         {f.title}
                       </button>
                       <small className={f.status}>{f.status}</small>
@@ -769,23 +1114,33 @@ function App() {
                             go(previous.id);
                           }}
                         >
-                          Also #{previous.id}
+                          Earlier · #{previous.id}
                         </button>
                       )}
                       {stats(f.hunks)}
                     </div>
                     {!hidden &&
-                      f.hunks.map((h) => (
-                        <div key={h.key}>
-                          <div className="hunk">
-                            {box([h.key], "Select hunk " + h.key)}
-                            {h.text.startsWith("@@")
-                              ? h.text.split("\n")[0]
-                              : "Whole file"}
-                            <div className="spacer" />
-                            {h.key}
-                          </div>
-                          <Diff text={h.text} unified={unified} />
+                      f.hunks.map((h, i) => (
+                        <div
+                          key={h.key}
+                          tabIndex={-1}
+                          id={"block-" + h.key}
+                          className="change"
+                        >
+                          {f.hunks.length > 1 && (
+                            <div className="hunk">
+                              {box([h.key], "Select hunk " + h.key)}Block{" "}
+                              {i + 1} of {f.hunks.length}{" "}
+                              <code>{h.text.split("\n")[0]}</code>
+                            </div>
+                          )}
+                          {sideBySide && h.text.startsWith("@@") && (
+                            <div className="beforeAfter">
+                              <span>Before</span>
+                              <span>After</span>
+                            </div>
+                          )}
+                          <Diff text={h.text} unified={!sideBySide} />
                         </div>
                       ))}
                   </div>
@@ -794,52 +1149,93 @@ function App() {
               {!turn.files.length && <p>No file changes recorded.</p>}
             </>
           ) : data ? (
-            <div className="intro">
-              <Layers />
-              <h1>
-                {recording
-                  ? "Recording your first turn"
-                  : "Record your first turn"}
-              </h1>
-              <p>
-                {recording
-                  ? "Let your assistant finish editing. Then choose Finish turn to review the diff."
-                  : "Start a turn before sending a prompt. Finish it when your assistant stops editing. Make personal edits between turns."}
-              </p>
-              {!recording && (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => dialog("Start")}
-                >
-                  <Plus />
-                  Start recording
-                </button>
-              )}
-              <pre>
-                pickit start "Describe the change"{"\n"}# Run your coding
-                assistant{"\n"}pickit checkpoint
-              </pre>
-            </div>
+            <Welcome recording={!!recording} start={() => dialog("Start")} />
+          ) : !error ? (
+            <p>Opening your session…</p>
           ) : null}
         </main>
       </section>
       <footer>
-        <span className="counter">{selected.length}</span>
-        <span className="summary">selected · {noun(turns.length, "turn")}</span>
-        {!!selected.length && (
-          <>
+        {selected.length > 0 ? (
+          <button
+            type="button"
+            className="selection"
+            title="Edit selection"
+            onClick={() => dialog("Your selection")}
+          >
+            <span className="counter">{selected.length}</span>
+            <span>
+              selected
+              <small>
+                {noun(turns.length, "turn")} · {noun(filesSelected, "file")}
+              </small>
+            </span>
+            <ChevronUp />
+          </button>
+        ) : (
+          <div className="nothing">
+            <SquareCheck />
+            <span>
+              Nothing selected
+              <small>Check a turn, file or block to begin.</small>
+            </span>
+          </div>
+        )}
+        <div className="edits">
+          {!!selected.length && (
             <button type="button" title="Clear selection" onClick={clear}>
               <X />
             </button>
-            <button type="button" title="Copy selection IDs" onClick={copyIds}>
-              <Copy />
-            </button>
-          </>
-        )}
+          )}
+          <button
+            type="button"
+            disabled={!canUndo}
+            title="Undo selection change"
+            onClick={() => move(true)}
+          >
+            <Undo2 />
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            title="Redo selection change"
+            onClick={() => move(false)}
+          >
+            <Redo2 />
+          </button>
+        </div>
         <div className="spacer" />
         <button
           type="button"
+          className="desktop undoAction"
+          disabled={blocked || changedBase}
+          onClick={() => dialog("Undo")}
+          title="Undo selected edits in your working files"
+        >
+          <RotateCcw />
+          Undo
+        </button>
+        <button
+          type="button"
+          className="desktop"
+          title="Download patch"
+          disabled={blocked}
+          onClick={() => dialog("Export")}
+        >
+          <Download />
+          Patch
+        </button>
+        <button
+          type="button"
+          className="mobile"
+          title="More actions"
+          onClick={() => dialog("Actions")}
+        >
+          <MoreHorizontal />
+        </button>
+        <button
+          type="button"
+          className="outline checkAction"
           title="Check selection"
           disabled={blocked}
           onClick={() => {
@@ -849,23 +1245,6 @@ function App() {
         >
           <ScanEye />
           <span>Check</span>
-        </button>
-        <button
-          type="button"
-          title="Download patch"
-          disabled={blocked}
-          onClick={() => dialog("Export")}
-        >
-          <Download />
-          <span>Patch</span>
-        </button>
-        <button
-          type="button"
-          disabled={blocked || changedBase}
-          onClick={() => dialog("Undo")}
-        >
-          <RotateCcw />
-          Undo
         </button>
         <button
           type="button"
@@ -885,12 +1264,152 @@ function App() {
               ? "Extract branch"
               : modal === "Start"
                 ? "Record a turn"
-                : modal
+                : ((
+                    {
+                      Check: "Check selection",
+                      Undo: "Undo in working files",
+                      Restore: "Restore backup " + backup,
+                      Shortcuts: "How to use Pickit",
+                      Label: "Rename turn",
+                      Selections: "Saved selections",
+                      Export: "Download patch",
+                    } as Record<string, string>
+                  )[modal] ?? modal)
           }
           close={() => dialog("")}
           busy={busy}
         >
-          {modal === "Selections" ? (
+          {modal === "Find in turn" ? (
+            <FindChange
+              files={activeFiles ?? []}
+              box={box}
+              jump={(key) => {
+                fold(
+                  collapsed.filter(
+                    (title) =>
+                      !activeFiles?.some(
+                        (f) =>
+                          f.title === title &&
+                          f.hunks.some((h) => h.key === key),
+                      ),
+                  ),
+                );
+                dialog("");
+                list(false);
+                requestAnimationFrame(() => {
+                  const item = document.getElementById("block-" + key);
+                  item?.focus({ preventScroll: true });
+                  item?.scrollIntoView({ block: "start" });
+                });
+              }}
+            />
+          ) : modal === "Your selection" ? (
+            <SelectionList
+              turns={turns}
+              chosen={chosen}
+              remove={toggle}
+              visit={(id, path) => {
+                dialog("");
+                visit(id, path);
+              }}
+              save={() => dialog("Selections")}
+              copy={copyIds}
+            />
+          ) : modal === "Actions" ? (
+            <>
+              <button
+                type="button"
+                disabled={blocked}
+                onClick={() => dialog("Export")}
+              >
+                <Download />
+                Download patch
+              </button>
+              <button
+                type="button"
+                disabled={blocked || changedBase}
+                onClick={() => dialog("Undo")}
+              >
+                <RotateCcw />
+                Undo in working files
+              </button>
+              <button type="button" onClick={() => dialog("Recovery")}>
+                <History />
+                Recovery
+              </button>
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={() => {
+                  move(true);
+                  dialog("");
+                }}
+              >
+                <Undo2 />
+                Undo selection change
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={() => {
+                  move(false);
+                  dialog("");
+                }}
+              >
+                <Redo2 />
+                Redo selection change
+              </button>
+              <button
+                type="button"
+                disabled={!selected.length}
+                onClick={() => {
+                  clear();
+                  dialog("");
+                }}
+              >
+                Clear selection
+              </button>
+              <button type="button" onClick={() => dialog("Shortcuts")}>
+                Guide and keyboard shortcuts
+              </button>
+            </>
+          ) : modal === "Excluded edits" ? (
+            <>
+              <p>
+                These changes happened outside turn {turnId}. They are excluded
+                from its patch.
+              </p>
+              {peek && <Patch text={peek} />}
+            </>
+          ) : modal === "Label" ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit("label");
+              }}
+            >
+              <label>
+                Turn label
+                <input
+                  type="text"
+                  value={label}
+                  maxLength={240}
+                  onChange={(e) => describe(e.target.value)}
+                />
+              </label>
+              <p>
+                Only the local timeline label changes. Saved selections and Git
+                commits stay the same.
+              </p>
+              <button
+                type="submit"
+                className="primary"
+                disabled={busy || !label.trim()}
+              >
+                Save label
+              </button>
+            </form>
+          ) : modal === "Selections" ? (
             <Selections
               saved={data?.saved ?? []}
               count={selected.length}
@@ -927,11 +1446,7 @@ function App() {
               </button>
             </>
           ) : modal === "Shortcuts" ? (
-            <pre>
-              J / K　 Next / previous turn{"\n"}S　　　 Toggle turn{"\n"}E　　　
-              Extract branch{"\n"}D　　　 Switch diff layout{"\n"}/　　　 Search
-              timeline{"\n"}Esc　　 Close dialog
-            </pre>
+            <Guide />
           ) : modal === "Recovery" ? (
             <>
               {!data?.backups.length && (
@@ -1015,9 +1530,9 @@ function App() {
             <>
               {["Extract", "Check", "Export"].includes(modal) && (
                 <label className="target">
-                  Replay onto
+                  Start from
                   <select
-                    aria-label="Replay onto"
+                    aria-label="Start from"
                     value={onto}
                     disabled={busy}
                     onChange={(e) => {
@@ -1040,14 +1555,16 @@ function App() {
               )}
               {modal === "Check" ? (
                 <p>
-                  Check the combined result without creating a branch. This
-                  verifies Git replay only.
+                  {preview
+                    ? "Git can combine these edits. No branch was created and no tests ran."
+                    : "Check whether Git can combine the selected edits without changing your files."}
                 </p>
               ) : modal === "Extract" ? (
                 <>
                   <p>
-                    New branch from {onto || data?.base.slice(0, 7)}. Your
-                    checkout stays unchanged. Prompt labels remain private.
+                    Your current files stay untouched. Choose a name for the new
+                    local branch and edit the commit messages. The defaults keep
+                    your turn labels private.
                   </p>
                   <label>
                     Branch name
@@ -1107,9 +1624,14 @@ function App() {
                   created. Review the patch before sharing.
                 </p>
               ) : (
-                <p>
-                  This updates your working tree and saves a backup. The staging
-                  area stays unchanged.
+                <p className="caution">
+                  <AlertTriangle />
+                  {modal === "Undo"
+                    ? "This removes the selected edits from your current files. To deselect them instead, close this dialog and use Clear selection."
+                    : "This reverses the changes recorded in backup " +
+                      backup +
+                      " in your current files."}{" "}
+                  Pickit saves a backup first and leaves staged changes alone.
                 </p>
               )}
               {modal !== "Restore" && (
@@ -1169,35 +1691,41 @@ function App() {
                   I reviewed these potentially sensitive files. Include them.
                 </label>
               )}
-              <button
-                type="button"
-                className="primary"
-                disabled={
-                  busy || (squash && !subject.trim()) || (conflict && !allow)
-                }
-                onClick={() => {
-                  if (modal === "Check" && preview) {
-                    const branchBase = onto;
-                    dialog("Extract");
-                    target(branchBase);
-                  } else void submit();
-                }}
-              >
-                {busy
-                  ? "Checking…"
-                  : modal === "Check"
-                    ? preview
-                      ? "Continue to extraction"
-                      : "Check selection"
-                    : modal === "Export"
-                      ? "Download patch"
-                      : preview
-                        ? modal === "Extract"
-                          ? "Create branch"
-                          : "Apply changes"
-                        : "Preview changes"}
-                <ArrowRight />
-              </button>
+              <div className="confirmAction">
+                <button
+                  type="button"
+                  className={
+                    modal === "Undo" && preview ? "primary danger" : "primary"
+                  }
+                  disabled={
+                    busy || (squash && !subject.trim()) || (conflict && !allow)
+                  }
+                  onClick={() => {
+                    if (modal === "Check" && preview) {
+                      const branchBase = onto;
+                      dialog("Extract");
+                      target(branchBase);
+                    } else void submit();
+                  }}
+                >
+                  {busy
+                    ? "Checking…"
+                    : modal === "Check"
+                      ? preview
+                        ? "Continue to extraction"
+                        : "Check selection"
+                      : modal === "Export"
+                        ? "Download patch"
+                        : preview
+                          ? modal === "Extract"
+                            ? "Create branch"
+                            : modal === "Undo"
+                              ? "Undo changes"
+                              : "Restore changes"
+                          : "Preview changes"}
+                  <ArrowRight />
+                </button>
+              </div>
             </>
           )}
           {error && (

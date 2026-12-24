@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -8,7 +9,7 @@ test("review, extract, export, recover, record and switch sessions", async ({
   page,
   request,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   const child = spawn(process.execPath, ["dist/cli.js", "demo"]);
   let cwd;
   const lines = createInterface({ input: child.stdout });
@@ -31,7 +32,59 @@ test("review, extract, export, recover, record and switch sessions", async ({
     const button = (name) => page.getByRole("button", { name, exact: true });
     const check = (name) => page.getByRole("checkbox", { name, exact: true });
     const preview = () => button("Preview changes").click();
-    await check("Select turn 4").check();
+    page.setDefaultTimeout(15000);
+    async function checkAccessibility() {
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect
+        .soft(
+          violations.map((v) => [
+            v.id,
+            v.nodes.slice(0, 6).map((n) => [n.target, n.failureSummary]),
+          ]),
+        )
+        .toEqual([]);
+    }
+    await button("Mark reviewed").click();
+    await expect(check("Select turn 1")).not.toBeChecked();
+    await checkAccessibility();
+    await page.keyboard.press("f");
+    await page.getByPlaceholder("File name or code").fill("TOLOWERCASE");
+    await expect(page.locator(".found")).toHaveCount(1);
+    await checkAccessibility();
+    await page.locator(".found input").check();
+    await expect(check("Include src/search.js")).toBeChecked();
+    await page.locator(".found button").click();
+    await expect(page.locator(".change").first()).toBeFocused();
+    await page.getByTitle("Clear selection").click();
+    await button("Next unreviewed").click();
+    await page.locator(".outside summary").click();
+    await button("Inspect excluded edits").click();
+    await expect(page.locator(".preview")).toContainText(
+      "My notes between turns",
+    );
+    await page.keyboard.press("Escape");
+    await button("Pick turns 1 and 3").click();
+    await page.reload();
+    await expect(check("Select turn 3")).toBeChecked();
+    await expect(page.getByText("1 of 4 reviewed")).toBeVisible();
+    await page.getByTitle("Edit selection").click();
+    await page.getByTitle("Remove src/empty.js from turn 3").click();
+    await page.keyboard.press("Escape");
+    await expect(check("Select turn 3")).not.toBeChecked();
+    await page.keyboard.press("Control+z");
+    await expect(check("Select turn 3")).toBeChecked();
+    await page.keyboard.press("Control+Shift+z");
+    await expect(check("Select turn 3")).not.toBeChecked();
+    await page.getByTitle("Rename turn").click();
+    await page.getByLabel("Turn label").fill("Normalize searches");
+    await button("Save label").click();
+    await expect(
+      page.getByRole("heading", { name: /Normalize searches/ }),
+    ).toBeVisible();
+    await button("Try a missing dependency").click();
+    await expect(check("Select turn 4")).toBeChecked();
     await button("Extract branch").click();
     await preview();
     await expect(page.getByRole("alert")).toContainText("overlapping turns #1");
@@ -57,7 +110,7 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await button("By commit").click();
     await expect(page.locator(".preview")).toContainText("Pickit turn 4");
     await button("Continue to extraction").click();
-    await page.getByLabel("Replay onto").selectOption("main");
+    await page.getByLabel("Start from").selectOption("main");
     await preview();
     await expect(button("Create branch")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -71,16 +124,22 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await button("Unified").click();
     await page.getByTitle("Download patch").click();
     const download = page.waitForEvent("download");
-    await page.getByRole("dialog").getByText("Download patch").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Download patch", exact: true })
+      .click();
     const path = await (await download).path();
     expect(readFileSync(path, "utf8")).not.toMatch(/shortcut|My notes/);
     await button("Extract branch").click();
     await page.getByLabel("Commit 1", { exact: true }).fill("Normalize input");
     await preview();
+    await expect(button("Create branch")).toBeVisible();
+    await checkAccessibility();
     await button("Create branch").click();
     await expect(page.getByRole("status")).toContainText(
       "Created feature/picked",
     );
+    await expect(button("Copy git diff")).toBeVisible();
     const git = (...args) =>
       execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
     expect(git("log", "--format=%s", "main..feature/picked")).toBe(
@@ -92,13 +151,13 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await check("Select turn 2").check();
     await button("Undo").click();
     await preview();
-    await button("Apply changes").click();
+    await button("Undo changes").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(existsSync(join(cwd, "src/shortcut.js"))).toBe(false);
     await button("Recovery").click();
     await page.getByText(/#1 · undo/).click();
     await preview();
-    await button("Apply changes").click();
+    await button("Restore changes").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(existsSync(join(cwd, "src/shortcut.js"))).toBe(true);
     await button("New turn").click();
@@ -113,15 +172,28 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await expect(
       page.getByRole("heading", { name: "Test recording" }),
     ).toBeVisible();
-    await button("default").click();
+    await page.getByTitle("Manage sessions").click();
     await page.getByLabel("Session name").fill("other");
     await button("Create session").click();
     await expect(page.locator("article")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Keep the edits you want" }),
+    ).toBeVisible();
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog")).toContainText("Keyboard shortcuts");
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 375, height: 812 });
     await page.getByTitle("Toggle theme").click();
-    await button("other").click();
+    await checkAccessibility();
+    await page.getByTitle("Manage sessions").click();
     await page.getByRole("dialog").getByText("default").click();
     await expect(page.locator("article")).toHaveCount(5);
+    await page.getByText(/Browse turns/).click();
+    await page.locator("article").getByText("Support missing queries").click();
+    await expect(
+      page.getByRole("heading", { name: /Support missing queries/ }),
+    ).toBeVisible();
+    await checkAccessibility();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(375);

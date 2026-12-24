@@ -28,6 +28,7 @@ Record       pickit init
              pickit start "Describe the turn"
              pickit peek | checkpoint | cancel
              pickit run "Label" -- command [args...]
+Organize     pickit label 2 "A clearer turn name"
 Inspect      pickit status | history [--json] | diff [turn] [--before] | doctor
 Sessions     pickit sessions | new NAME | use NAME
 Selections   pickit save NAME 1,3-5 | saved | forget NAME
@@ -95,16 +96,24 @@ Use --json for machine-readable results and --allow-sensitive only after review.
       try {
         if (req.headers.host !== host) throw Error("Invalid host");
         if (req.method === "GET") {
+          if (req.url === "/favicon.svg") {
+            res.setHeader("Content-Type", "image/svg+xml");
+            return res.end(
+              readFileSync(new URL("../assets/pickit.svg", import.meta.url)),
+            );
+          }
           const path = req.url === "/" ? "/index.html" : req.url || "";
-          if (!/^\/(index\.html|assets\/[\w-]+\.(js|css))$/.test(path))
+          if (!/^\/(index\.html|assets\/[\w-]+\.(js|css|woff2))$/.test(path))
             throw Error("Not found");
           res.setHeader(
             "Content-Type",
-            path.endsWith(".js")
-              ? "text/javascript"
-              : path.endsWith(".css")
-                ? "text/css"
-                : "text/html",
+            path.endsWith(".woff2")
+              ? "font/woff2"
+              : path.endsWith(".js")
+                ? "text/javascript"
+                : path.endsWith(".css")
+                  ? "text/css"
+                  : "text/html",
           );
           return res.end(
             readFileSync(new URL("./web" + path, import.meta.url)),
@@ -162,6 +171,13 @@ Use --json for machine-readable results and --allow-sensitive only after review.
                   ),
               );
             }
+            case "label":
+              s.renameTurn(Number(selection?.[0]), label);
+              return {};
+            case "outside":
+              return {
+                diff: s.diff(...s.outside(Number(label) - 1)).toString(),
+              };
             case "details":
               return s.details(Number(label) - 1);
             case "save":
@@ -248,6 +264,9 @@ Use --json for machine-readable results and --allow-sensitive only after review.
       case "forget":
         s.forget(args[0]);
         return console.log("Selection removed. Recorded turns unchanged.");
+      case "label":
+        s.renameTurn(Number(args[0]), args.slice(1).join(" "));
+        return console.log("Updated turn", args[0]);
       case "sessions":
         return console.log(
           sessions(dir)

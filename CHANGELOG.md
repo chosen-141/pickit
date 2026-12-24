@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 · Review long sessions and find the edits you need
+
+Install the downloaded archive with `npm install -g ./chosen-141-pickit-0.4.0.tgz` and run `pickit demo`. Choose **Pick turns 1 and 3** to try a two-commit extraction. Requires Node.js 22.13+ and Git.
+
+- Search changed code with **F**, open a matching block and check only the edits you want. Split and unified diffs now highlight changes within lines.
+- Mark turns reviewed with **R**, jump to the next one with **N** and resume after a tab refresh. Open the selection count to review files and undo checkbox mistakes with **Ctrl+Z** or **⌘Z**.
+- Inspect excluded edits and rename a turn from the timeline or with `pickit label 2 "A clearer name"`. Existing sessions and saved selections work without migration.
+- Use the guided first recording, built-in help, mobile timeline and clearer file-changing confirmations. Copy a Git comparison command after creating a branch.
+- The dashboard bundles fonts locally. Browser tests cover desktop and mobile workflows and automated accessibility checks.
+
+Review progress is local to the tab. Save selections by name to reuse them after a restart. Claude Code and Codex hook adapters remain experimental.
+
 ## 0.3.0 · Check selections before creating a branch
 
 Install the downloaded archive with `npm install -g ./chosen-141-pickit-0.3.0.tgz`, then run `pickit demo`. Select turn 4 and choose Check to try the new conflict workflow.

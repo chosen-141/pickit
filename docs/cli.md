@@ -8,6 +8,7 @@ Run `pickit` for the dashboard, `pickit demo` for a temporary repository or `pic
 | --- | --- |
 | `pickit init` | Initialize metadata for this worktree. Dashboard, start and run can initialize it automatically. |
 | `pickit start "label"` | Capture the visible working tree immediately before a turn. |
+| `pickit peek` | Show the open turn’s diff without closing it. In the dashboard click the recording label to inspect, refresh or cancel. |
 | `pickit checkpoint` | Save its result. An empty turn is visible but has no selectable hunks. |
 | `pickit cancel` | Clear the open marker, leaving files untouched. |
 | `pickit run "label" -- executable arg` | Run a foreground command in your current directory without a shell. Checkpoint even after failure, returning the child exit status for normal exits. |
@@ -24,6 +25,28 @@ Use `pickit sessions`, `pickit new search-v2` and `pickit use default`. Names us
 
 Version 0.1 recordings remain in the default session. Keep the original base reachable in Git. You may extract from an older session even when HEAD has moved. New recordings, undo and restore require the matching base.
 
+## Build a reusable selection
+
+**Timeline** groups changes by prompt. **Files** groups them by path across turns. In Files, search for a filename and use the path checkbox for its complete history, or use an individual row for one turn. Click the row to inspect its hunks. The selected-only filter retains your choices when searching. **Saved** stores selections in the current session. Loading replaces the current checkboxes.
+
+```sh
+pickit save search 1,3.2,5.1.1
+pickit saved
+pickit check '@search'
+pickit check '@search,7' --onto main --test "npm test"
+pickit export '@search' --output ../search.patch
+pickit forget search
+```
+
+Selection names follow the session naming rules. Each saved selection pins exact hunk IDs and a digest of their patch bytes. It never grows as turns are added. If the diff changes, inspect the timeline and save again under a fresh name. Forget removes the selection only. Quote @ references in shells such as PowerShell.
+
+## Verify a result
+
+- `pickit check 1,3` reconstructs selected commits in a temporary Git index. It creates no branch. `--test` runs immediately in a temporary detached worktree containing the final result. If dependencies are ignored, include a trusted setup command in the test.
+- Use `--onto main` or `--onto HEAD` on check, extract or export to build from another local commit. Pickit does not fetch. The dashboard lists local branches. Recheck if the branch moves. Undo and restore always operate on the session checkout.
+- A failed replay may list additional hunk IDs. Pickit tests the revised selection against the same base before offering a suggestion. Review their contents and rerun check. Nothing is included automatically. This bounded search may miss valid combinations.
+- `pickit check 1,3 --json` includes `base`, `merged` (turn IDs that needed three-way replay), `commits`, `diff` (by commit), `net` (combined diff), `stat` and `files`. Replay failures return a nonzero status and a JSON error with `suggestion`. Keep the output private.
+
 ## Select and ship
 
 Use `pickit history` for IDs. `1,3-5,7.2,8.1.3` selects the first turn, turns 3 through 5, file 2 from turn 7, and hunk 3 from the first file of turn 8. Include both paths of a rename. Binary changes, mode changes, additions and deletions are indivisible per file. Selection order never changes replay order.
@@ -36,10 +59,10 @@ git diff HEAD experiment
 ```
 
 - `commit` aliases `extract`. Use a fresh branch. Generic subjects keep labels out of shared history. Customize individual subjects in the dashboard or pass `--squash "One subject"`.
-- `--test "npm ci && npm test"` runs only on application in a disposable detached worktree. Ignored dependencies are absent. The checkout shares Git storage, so run only trusted commands.
-- `--json` on extract, undo and restore returns a structured result. Omit shell tests in this mode. Without `--apply`, these commands only preview. The dashboard revalidates the preview when applying. The CLI recomputes on each invocation.
-- `pickit export 1,3 > ../review.patch` writes raw bytes including binary changes. This is a net diff against the base. Inspect it and run `git apply --check ../review.patch` in a clean checkout at that commit before applying. Use a new output path. Shell redirection can truncate an existing file even if selection fails.
-- Review flagged paths before overriding with `--allow-sensitive`. This check uses names and applies to export and extraction. No data is automatically uploaded.
+- On extraction, `--test "npm ci && npm test"` runs only on application in a disposable detached worktree. Ignored dependencies are absent. The checkout shares Git storage, so run only trusted commands.
+- `--json` on extract, undo and restore returns a structured result. Omit shell tests in this mode. Without `--apply`, these commands only preview. The dashboard revalidates the preview when applying. The CLI recomputes on each invocation. For a guarded application, copy the token printed by the preview (or the JSON `token` field), then repeat the same action, selection and options with `--apply --expect TOKEN`. A changed base, result, message or session invalidates the token. Use the extract preview token for extraction, not the check token.
+- `pickit export 1,3 --output ../review.patch` creates a new file exclusively and refuses to overwrite an existing path. Without `--output`, stdout contains raw patch bytes including binary changes. This is a net diff against the base. Inspect it and run `git apply --check ../review.patch` in a clean checkout at that commit before applying. Use a new output path. Shell redirection can truncate an existing file even if selection fails.
+- Review flagged paths before overriding with `--allow-sensitive`. This check uses names and applies to check, export and extraction. No data is automatically uploaded.
 
 ## Resolve problems
 
@@ -52,3 +75,8 @@ git diff HEAD experiment
 | A recovery attempt conflicts | Use `pickit history` and `pickit restore NUMBER` to preview. See [manual recovery](architecture.md) before making further edits. |
 | Dashboard rejected a stale preview | Close the dialog, refresh the session and review the current selection. |
 | Session cannot be read | Keep the entire storage directory and run `pickit doctor`. See [security and storage](../SECURITY.md). |
+
+
+## Windows usage
+
+Use Git for Windows and Node 24 with PowerShell. Prefer `pickit export 1 --output change.patch` for byte-preserving output. The run wrapper launches an executable directly. For a trusted batch script, invoke its interpreter explicitly, for example `pickit run "Format source" -- cmd.exe /d /c npm run format`. The built-in demo requires no Bash. The separate source walkthrough in docs/demo.sh uses GNU tools.

@@ -13,8 +13,16 @@ GIT_OBJECT_DIRECTORY="$store/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects
   git show '<before-id>:src/file.ts' > /path/to/new-copy.ts
 ```
 
+## Replaying a selection
+
+The starting commit defaults to the session base. An explicit local target is resolved to a commit before replay. The preview token binds the resolved commit, options, session state, tree IDs and planned commits. A CLI user can require the same preview via `--expect`. The dashboard checks the token when applying.
+
+Forward replay first attempts an exact patch in the private index. On a failure or offset match, it restores that index to its previous tree and retries ordinary text patches via Git’s three-way apply using full blob IDs. Other patches must still apply directly. Failed merges leave no conflict markers in the user checkout. A turn already fully present on the target stops replay. Undo and restore never fall back to three-way merging.
+
+After a forward conflict Pickit considers overlapping paths from up to 40 earlier turns. It tries up to eight revised selections, including individual hunks and groups. Each attempt starts from the target and repeats the entire replay without running tests, creating branches or updating the saved selection. These suggestions establish patch compatibility only.
+
 ## Boundaries
 
-Each worktree has a default session and optional named sessions. A current-session file selects a timeline. Finish the active marker before switching. Use another worktree for a new base. No history inference, semantic dependency graph, sparse checkout, unresolved merges or submodule support. Binary and generated files can be large. Git subprocess buffers cap each result at 128 MiB. The dashboard loads all recorded diffs in memory. Keep sessions short.
+Each worktree has a default session and optional named sessions. A current-session file selects a timeline. Finish the active marker before switching. Create another session to record a new base. No history inference, semantic dependency graph, sparse checkout, unresolved merges or submodule support. Binary and generated files can be large. Git subprocess buffers cap each result at 128 MiB. Dashboard history caches up to 512 turn summaries per server process. The browser requests the focused diff separately. Initial summary generation still reads the patches. Large individual turns, previews and CLI history can use significant memory.
 
 Git context can reject independent edits near a skipped change or match repeated lines at an offset. Undo and recovery reject reported offset matches during simulation. This conservative check can also reject safe line moves. Inspect previews and run tests. File filters, line endings, Git attributes and working tree changes during application can affect results. Stop other writers first. Snapshots represent Git content, excluding ignored untracked files, empty directories, ownership and most filesystem metadata.

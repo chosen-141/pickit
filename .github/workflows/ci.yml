@@ -19,3 +19,30 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm pack --dry-run --ignore-scripts
+      - run: bash docs/demo.sh --check
+      - if: matrix.node == 24 && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish v0.1.0'
+        run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        if: matrix.node == 24 && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish v0.1.0'
+        with:
+          name: pickit-package
+          path: chosen-141-pickit-0.1.0.tgz
+          if-no-files-found: error
+  release:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish v0.1.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pickit-package
+      - name: Publish verified tarball on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0 chosen-141-pickit-0.1.0.tgz \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Pickit v0.1.0" \
+            --notes "Record AI turns locally, review individual hunks and extract one commit per selected turn. Includes preview, undo and recovery. Use Node.js 22.13+ and Git. Install the downloaded archive with npm install -g ./chosen-141-pickit-0.1.0.tgz. Manual markers are recommended. Agent hooks are experimental. See the README for compatibility and privacy limits."

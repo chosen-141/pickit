@@ -2,6 +2,7 @@ import type { Request } from "./session.js";
 export function options(action: Request["action"], args: string[]) {
   const req: Request = { action, selection: [] };
   const seen = new Set<string>();
+  let expect: string | undefined, output: string | undefined;
   let apply = false,
     json = false;
   for (let i = 0; i < args.length; i++) {
@@ -21,6 +22,18 @@ export function options(action: Request["action"], args: string[]) {
       return v;
     };
     switch (opt) {
+      case "--output":
+        if (action !== "export") throw Error("--output requires export");
+        output = value();
+        break;
+      case "--onto":
+        req.onto = value();
+        break;
+      case "--expect":
+        expect = value();
+        if (!/^[a-f0-9]{64}$/.test(expect))
+          throw Error("Invalid preview token.");
+        break;
       case "--branch":
         req.branch = value();
         break;
@@ -48,5 +61,7 @@ export function options(action: Request["action"], args: string[]) {
   if (req.branch && !["commit", "extract"].includes(action))
     throw Error("--branch requires extraction");
   if (json && req.test) throw Error("Run shell tests without --json.");
-  return { req, apply, json };
+  if (expect && !apply) throw Error("--expect requires --apply");
+  if (action === "check" && apply) throw Error("Check never applies changes.");
+  return { req, apply, json, expect, output };
 }

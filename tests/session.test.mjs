@@ -25,6 +25,7 @@ function repo(t) {
     rmSync(dir, { recursive: true, force: true });
   });
   git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
   git("config", "user.name", "Tester");
   git("config", "user.email", "test@example.org");
   write("a", lines);
@@ -108,7 +109,12 @@ test("preview, failing test worktree, retry and existing branch", (t) => {
   assert.throws(() => act("extract", "1", "picked", "exit 1"), /Test failed/);
   assert.equal(git("branch", "--list", "picked"), "");
   assert.equal(git("worktree", "list").split("\n").length, 1);
-  act("extract", "1", "picked", "test -f extra");
+  act(
+    "extract",
+    "1",
+    "picked",
+    `node -e "require('node:fs').accessSync('extra')"`,
+  );
   assert.throws(() => act("extract", "1"), /branch/);
 });
 test("stale preview and overlapping human edit cannot overwrite work", (t) => {
@@ -273,4 +279,181 @@ test("distinguish prior and between-turn edits from recorded changes", (t) => {
     s.plan({ action: "export", selection: ["1-2"] }).diff,
     /notes/,
   );
+});
+test("three-way replay keeps nearby outside changes out, even for partial selection", (t) => {
+  const { turn, s } = repo(t);
+  write("a", lines.replace("line 1\n", "personal\n"));
+  turn(() =>
+    write(
+      "a",
+      read("a")
+        .replace("line 3\n", "selected\n")
+        .replace("line 40", "unwanted"),
+    ),
+  );
+  const req = { action: "extract", selection: ["1.1.1"], branch: "topic" };
+  const result = s.plan(req, "cli");
+  assert.deepEqual(result.merged, [1]);
+  assert.equal(
+    git("show", "topic:a"),
+    lines.replace("line 3\n", "selected\n").trimEnd(),
+  );
+  assert.match(read("a"), /personal/);
+  assert.doesNotMatch(result.diff, /personal|unwanted/);
+});
+test("missing dependency offers only a verified file addition and no side effects", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => {
+    write("a", "one");
+    write("unrelated", "omit");
+  });
+  turn(() => write("a", "two"));
+  const req = { action: "check", selection: ["2"] };
+  assert.throws(
+    () => s.plan(req),
+    (error) => {
+      assert.deepEqual(error.suggestion, ["1.1.1"]);
+      const p = s.plan({
+        ...req,
+        selection: [...req.selection, ...error.suggestion],
+      });
+      assert.equal(p.files.length, 1);
+      assert.match(p.net, /two/);
+      return true;
+    },
+  );
+  assert.equal(git("branch", "--format=%(refname:short)"), "main");
+  assert.equal(git("diff", "--cached"), "");
+  assert.equal(read("a"), "two");
+});
+test("conflicting unrecorded dependency never gets a false repair suggestion", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("a", "one"));
+  write("a", "manual");
+  turn(() => write("a", "two"));
+  assert.throws(
+    () => s.plan({ action: "check", selection: ["2"] }),
+    (error) => {
+      assert.deepEqual(error.suggestion, []);
+      return true;
+    },
+  );
+});
+test("saved selections are session-local and pin patch identity", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("a", "one"));
+  s.saveSelection("feature", ["1"]);
+  assert.throws(() => s.saveSelection("feature", ["1"]));
+  const restored = new Session(setup());
+  assert.deepEqual(restored.loadSelection("feature"), ["1.1.1"]);
+  assert.match(
+    restored.plan({ action: "check", selection: ["@feature"] }).diff,
+    /one/,
+  );
+  assert.throws(() => s.switchTo("other", true).loadSelection("feature"));
+  restored.state.saved[0].digest = "0".repeat(64);
+  assert.throws(() => restored.loadSelection("feature"), /changed/);
+  restored.forget("feature");
+  assert.throws(() => restored.loadSelection("feature"));
+  assert.equal(restored.state.turns.length, 1);
+});
+test("check tests the rebuilt tree without publishing or altering staged content", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("added", "selected"));
+  write("extra", "outside");
+  git("add", "extra");
+  const index = git("write-tree");
+  const req = {
+    action: "check",
+    selection: ["1"],
+    test: `node -e "const fs=require('node:fs');fs.accessSync('added');if(fs.existsSync('extra'))process.exit(1)"`,
+  };
+  s.plan(req);
+  assert.throws(() => s.plan({ ...req, test: "exit 3" }), /Test failed/);
+  assert.equal(git("worktree", "list").split("\n").length, 1);
+  assert.equal(git("write-tree"), index);
+  assert.equal(git("branch", "--format=%(refname:short)"), "main");
+});
+test("replay onto a local branch pins its commit even when only history moves", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("new", "ok"));
+  git("branch", "next");
+  const req = {
+    action: "extract",
+    selection: ["1"],
+    branch: "picked",
+    onto: "next",
+  };
+  const p = s.plan(req);
+  const commit = git(
+    "commit-tree",
+    git("write-tree"),
+    "-p",
+    "HEAD",
+    "-m",
+    "next",
+  );
+  git("update-ref", "refs/heads/next", commit);
+  assert.throws(() => s.plan(req, p.token), /Preview changed/);
+  s.plan(req, "cli");
+  assert.equal(git("rev-parse", "picked^"), commit);
+  assert.equal(git("show", "picked:new"), "ok");
+  assert.throws(() =>
+    s.plan({ action: "undo", selection: ["1"], onto: "next" }),
+  );
+  assert.throws(() => s.plan({ ...req, onto: "../bad" }));
+});
+test("peek leaves marker and index alone", (t) => {
+  const { s } = repo(t);
+  s.start("inspect");
+  write("new", "recorded");
+  assert.match(s.inspect().toString(), /recorded/);
+  assert.equal(git("diff", "--cached"), "");
+  assert.equal(s.state.turns.length, 0);
+  s.checkpoint();
+  assert.throws(() => s.inspect(), /No open/);
+});
+test("three-way mixed turn includes separate additions and excludes human lines", (t) => {
+  const { s, turn } = repo(t);
+  write("a", lines.replace("line 12", "outside"));
+  turn(() => {
+    write("a", read("a").replace("line 14", "inside"));
+    write("new", "ok");
+  });
+  const p = s.plan({ action: "check", selection: ["1"] });
+  assert.deepEqual(p.merged, [1]);
+  assert.deepEqual(
+    p.files.map((f) => f.title),
+    ["a", "new"],
+  );
+  assert.match(p.net, /inside/);
+  assert.doesNotMatch(p.net, /outside/);
+});
+test("repair prefers one earlier hunk over an entire file and omits raw Git output", (t) => {
+  const { s, turn } = repo(t);
+  turn(() =>
+    write(
+      "a",
+      lines.replace("line 12", "private-first").replace("line 40", "unrelated"),
+    ),
+  );
+  turn(() => write("a", read("a").replace("private-first", "second")));
+  assert.throws(
+    () => s.plan({ action: "check", selection: ["2"] }),
+    (e) => {
+      assert.doesNotMatch(e.message, /private-first/);
+      assert.deepEqual(e.suggestion, ["1.1.1"]);
+      return true;
+    },
+  );
+});
+test("dashboard history cache contains counts without source text", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("file", "sensitive data"));
+  const cache = new Map();
+  const h = s.history(cache);
+  assert.doesNotMatch(JSON.stringify(h), /sensitive data/);
+  assert.equal(h.turns[0].files[0].hunks[0].added, 1);
+  assert.match(s.details(0)[0].hunks[0].text, /sensitive data/);
+  assert.deepEqual(s.history(cache), h);
 });

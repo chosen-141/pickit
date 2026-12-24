@@ -33,7 +33,7 @@ export function run(
   return r.stdout;
 }
 export const git = (...args: string[]) => run(args).toString().trimEnd();
-export function setup() {
+export function checkEnvironment() {
   for (const k of [
     "GIT_INDEX_FILE",
     "GIT_DIR",
@@ -42,6 +42,9 @@ export function setup() {
     "GIT_COMMON_DIR",
   ])
     if (process.env[k]) throw Error("Unset " + k + " first");
+}
+export function setup() {
+  checkEnvironment();
   process.chdir(git("rev-parse", "--show-toplevel"));
   try {
     git("rev-parse", "--verify", "HEAD");
@@ -138,10 +141,59 @@ export class Store {
         );
       else this.raw([...args, "--cached"], patch);
     } catch (e) {
+      // Git --verbose may include sensitive preimage lines in its errors.
+      if (String(e).includes("Patch moved from its recorded lines."))
+        throw Error(
+          "Conflict: patch moved from its recorded lines. Review intervening changes.",
+        );
       throw Error(
-        "Conflict or missing dependency. Include earlier edits or review the current files. " +
-          String(e),
+        "Conflict or missing dependency. Review the selected changes and target files.",
       );
+    }
+  }
+  // Never use three-way fallback on live files, deletions or binary patches.
+  // An offset match may be the wrong copy of a repeated block. Try the
+  // recorded blob as the merge base instead of guessing from nearby lines.
+  forward(patch: Buffer, previous: string) {
+    try {
+      this.apply(patch, false, false, true);
+      return false;
+    } catch (strict) {
+      this.cmd("read-tree", "--reset", previous);
+      // Only ordinary text files can be merged. A separate, cleanly
+      // applicable addition in the same turn should not block the fallback.
+      const groups = [[], []] as Buffer[][];
+      for (const file of patch
+        .toString("latin1")
+        .split(/(?<=\n)(?=diff --git )/)) {
+        const header = file.split("\n@@ ", 1)[0];
+        const ordinary =
+          !/^GIT binary patch$/m.test(header) &&
+          /^index [0-9a-f]+\.\.[0-9a-f]+ 100(644|755)$/m.test(header);
+        groups[ordinary ? 1 : 0].push(Buffer.from(file, "latin1"));
+      }
+      const [atomic, text] = groups;
+      if (!text.length) throw strict;
+      try {
+        if (atomic.length)
+          this.apply(Buffer.concat(atomic), false, false, true);
+        this.raw(
+          [
+            "-c",
+            "apply.ignoreWhitespace=no",
+            "apply",
+            "--cached",
+            "--3way",
+            "--whitespace=nowarn",
+          ],
+          Buffer.concat(text),
+        );
+        if (this.cmd("ls-files", "--unmerged")) throw strict;
+        return true;
+      } catch {
+        this.cmd("read-tree", "--reset", previous);
+        throw strict;
+      }
     }
   }
   publish(head: string, base: string, name: string) {

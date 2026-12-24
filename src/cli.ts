@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { mkdirSync, rmdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { setup, git } from "./git.js";
@@ -8,6 +8,7 @@ import { options } from "./options.js";
 import { spawnSync } from "node:child_process";
 import { demo } from "./demo.js";
 import { sessions } from "./library.js";
+import { ReplayConflict } from "./replay.js";
 import { Session } from "./session.js";
 
 const [cmd = "dashboard", ...args] = process.argv.slice(2);
@@ -25,17 +26,19 @@ Try it       pickit demo                      Disposable repository
 Review       pickit                           Local dashboard
 Record       pickit init
              pickit start "Describe the turn"
-             pickit checkpoint | cancel
+             pickit peek | checkpoint | cancel
              pickit run "Label" -- command [args...]
 Inspect      pickit status | history [--json] | diff [turn] [--before] | doctor
 Sessions     pickit sessions | new NAME | use NAME
-Extract      pickit extract 1,3-5 --branch topic [--squash "Subject"] [--test "npm test"]
-Export       pickit export 1.2,3.1.2 > changes.patch
+Selections   pickit save NAME 1,3-5 | saved | forget NAME
+Verify       pickit check @NAME [--onto main] [--test "npm test"]
+Extract      pickit extract 1,3-5 --branch topic [--onto main] [--squash "Subject"] [--test "npm test"]
+Export       pickit export 1.2,3.1.2 --output changes.patch
 Recover      pickit undo 2 | restore BACKUP_NUMBER
 Integrate    pickit hook [--include-prompt] < event.json
 
 Select a turn, turn.file, turn.file.hunk or inclusive range.
-Extract (alias commit), undo and restore preview first. Add --apply to execute.
+Extract (alias commit), undo and restore preview first. Add --apply to execute. Use --expect TOKEN to require the same preview.
 Use --json for machine-readable results and --allow-sensitive only after review.`);
   const cwd = process.cwd();
   if (cmd === "demo") console.log("Demo repository:", demo());
@@ -79,6 +82,7 @@ Use --json for machine-readable results and --allow-sensitive only after review.
   }
   if (cmd === "dashboard" || cmd === "demo") {
     locked(() => {});
+    const cache = new Map<string, ReturnType<Session["summary"]>>();
     const secret = randomBytes(32).toString("hex");
     let host = "";
     const server = createServer(async (req, res) => {
@@ -129,6 +133,7 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           messages,
           squash,
           allowSensitive,
+          onto,
         } = JSON.parse(body);
         if (
           token !== undefined &&
@@ -139,10 +144,39 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           if (action === "history")
             return revision === s.revision()
               ? { unchanged: true }
-              : { ...s.history(), demo: cmd === "demo" };
+              : { ...s.history(cache), demo: cmd === "demo" };
           if (revision !== s.revision())
             throw Error("Session changed. Refresh before continuing.");
           switch (action) {
+            case "suggestion": {
+              if (!Array.isArray(selection) || selection.length > 1000)
+                throw Error("Invalid selection.");
+              const ids = new Set(
+                selection.map((k) => Number(k.split(".")[0])),
+              );
+              return [...ids].flatMap((i) =>
+                s
+                  .details(i - 1)
+                  .flatMap((f) =>
+                    f.hunks.filter((h) => selection.includes(h.key)),
+                  ),
+              );
+            }
+            case "details":
+              return s.details(Number(label) - 1);
+            case "save":
+              return s.saveSelection(label, selection);
+            case "load":
+              return { ids: s.loadSelection(label) };
+            case "forget":
+              s.forget(label);
+              return {};
+            case "peek":
+              return { diff: s.inspect().toString() };
+            case "cancel":
+              delete s.state.active;
+              s.save();
+              return {};
             case "start":
               s.start(label);
               return {};
@@ -155,7 +189,15 @@ Use --json for machine-readable results and --allow-sensitive only after review.
               return {};
             default:
               return s.plan(
-                { action, selection, branch, messages, squash, allowSensitive },
+                {
+                  action,
+                  selection,
+                  branch,
+                  messages,
+                  squash,
+                  allowSensitive,
+                  onto,
+                },
                 token,
               );
           }
@@ -164,7 +206,12 @@ Use --json for machine-readable results and --allow-sensitive only after review.
         res.end(JSON.stringify(data));
       } catch (e) {
         res.statusCode = 400;
-        res.end(JSON.stringify({ error: String(e) }));
+        res.end(
+          JSON.stringify({
+            error: String(e),
+            suggestion: e instanceof ReplayConflict ? e.suggestion : [],
+          }),
+        );
       }
     });
     server.listen(0, "127.0.0.1", () => {
@@ -183,6 +230,24 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           JSON.parse(readFileSync(0, "utf8")),
           args.includes("--include-prompt"),
         );
+      case "peek":
+        return process.stdout.write(s.inspect());
+      case "save": {
+        if (args.length !== 2) throw Error("Usage: pickit save NAME 1,3.1");
+        const item = s.saveSelection(args[0], args[1].split(","));
+        return console.log("Saved @" + item.name, item.ids.join(","));
+      }
+      case "saved":
+        return console.log(
+          args.includes("--json")
+            ? JSON.stringify(s.state.saved ?? [])
+            : s.state.saved
+                ?.map((x) => "@" + x.name + "  " + x.ids.join(","))
+                .join("\n") || "No saved selections. Try pickit save NAME 1,3.",
+        );
+      case "forget":
+        s.forget(args[0]);
+        return console.log("Selection removed. Recorded turns unchanged.");
       case "sessions":
         return console.log(
           sessions(dir)
@@ -276,22 +341,39 @@ Use --json for machine-readable results and --allow-sensitive only after review.
         if (!t) throw Error("Turn not found");
         return process.stdout.write(s.diff(t.before, t.after));
       }
+      case "check":
       case "export":
       case "extract":
       case "commit":
       case "undo":
       case "restore": {
-        const { req, apply, json } = options(cmd, args);
-        const p = s.plan(req, apply ? "cli" : undefined);
-        if (p.patch)
-          return process.stdout.write(Buffer.from(p.patch, "base64"));
+        const { req, apply, json, expect, output } = options(cmd, args);
+        const p = s.plan(req, apply ? (expect ?? "cli") : undefined);
+        if (p.patch) {
+          const bytes = Buffer.from(p.patch, "base64");
+          if (!output) return process.stdout.write(bytes);
+          const path = resolve(cwd, output);
+          writeFileSync(path, bytes, { flag: "wx", mode: 0o600 });
+          return console.log("Saved", path, "against", p.base);
+        }
         if (json) return console.log(JSON.stringify(p));
         console.log(
-          p.stat + "\n",
+          "Base " +
+            p.base.slice(0, 10) +
+            " · " +
+            (p.stat || "No net changes") +
+            "\n",
+          p.merged.length
+            ? "Three-way replay on turns " + p.merged.join(", ") + "\n"
+            : "",
+
           p.diff,
-          p.applied
-            ? "Applied " + (p.branch || cmd)
-            : "Preview only. Add --apply to execute.",
+          cmd === "check"
+            ? "Replay verified. No branch created."
+            : p.applied
+              ? "Applied " + (p.branch || cmd)
+              : "Preview only. To apply this exact result add --apply --expect " +
+                p.token,
         );
         return;
       }
@@ -303,6 +385,16 @@ Use --json for machine-readable results and --allow-sensitive only after review.
 try {
   main();
 } catch (e) {
-  console.error(String(e));
+  if (
+    args.includes("--json") &&
+    ["check", "extract", "commit", "undo", "restore"].includes(cmd)
+  )
+    console.log(
+      JSON.stringify({
+        error: String(e),
+        suggestion: e instanceof ReplayConflict ? e.suggestion : [],
+      }),
+    );
+  else console.error(String(e));
   process.exitCode = 1;
 }

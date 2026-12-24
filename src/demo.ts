@@ -1,10 +1,11 @@
 import { mkdtempSync, mkdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, setup } from "./git.js";
+import { git, setup, checkEnvironment } from "./git.js";
 import { Session } from "./session.js";
 
 export function demo() {
+  checkEnvironment();
   const folder = mkdtempSync(join(tmpdir(), "pickit-"));
   process.chdir(folder);
   mkdirSync("atlas");

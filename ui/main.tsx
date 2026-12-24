@@ -1,4 +1,11 @@
-import { Diff, stats, Modal } from "./review.js";
+import {
+  Explorer,
+  Selections,
+  Summary,
+  type Saved,
+  type Preview,
+} from "./explorer.js";
+import { Diff, stats, Modal, Patch } from "./review.js";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -29,10 +36,12 @@ import {
   AlignJustify,
   ListChecks,
   ShieldCheck,
+  Bookmark,
+  ScanEye,
 } from "lucide-react";
 import "./style.css";
 
-type Hunk = { key: string; text: string };
+type Hunk = { key: string; text: string; added?: number; removed?: number };
 type FileChange = { title: string; status: string; hunks: Hunk[] };
 type Turn = {
   outside: string[];
@@ -43,6 +52,8 @@ type Turn = {
 };
 type Data = {
   base: string;
+  saved?: Saved[];
+  branches: string[];
   head: string;
   name: string;
   sessions: string[];
@@ -53,7 +64,7 @@ type Data = {
   turns: Turn[];
   backups: { action: string; date: string }[];
 };
-type Preview = { stat: string; diff: string; commits: string[]; token: string };
+
 const auth = location.hash.slice(1) || sessionStorage.getItem("key") || "";
 sessionStorage.setItem("key", auth);
 history.replaceState(null, "", "/");
@@ -64,13 +75,28 @@ async function api(payload: object) {
     body: JSON.stringify(payload),
   });
   const data = await res.json();
-  if (!res.ok) throw Error(data.error.replace(/^Error: /, ""));
+  if (!res.ok)
+    throw Object.assign(Error(data.error.replace(/^Error: /, "")), {
+      suggestion: data.suggestion,
+    });
   return data;
 }
 const keys = (t: Turn) => t.files.flatMap((f) => f.hunks.map((h) => h.key));
 const two = (id: number) => String(id).padStart(2, "0");
 const noun = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 function App() {
+  const [suggestedDiff, display] = useState<Hunk[]>([]);
+  const [mode, browse] = useState<"Timeline" | "Files">("Timeline"),
+    [onto, target] = useState(""),
+    [net, showNet] = useState(false),
+    [suggestion, suggest] = useState<string[]>([]),
+    [peek, inspect] = useState<string>(),
+    [details, load] = useState<{
+      revision: string;
+      id: number;
+      files: FileChange[];
+    }>();
+  const pendingPath = useRef("");
   const [data, set] = useState<Data>(),
     [current, open] = useState(0),
     [selected, select] = useState<string[]>([]);
@@ -95,6 +121,44 @@ function App() {
   const searchInput = useRef<HTMLInputElement>(null);
   const turn = data?.turns[current],
     all = data?.turns ?? [];
+  const revision = data?.revision,
+    turnId = turn?.id;
+  useEffect(() => {
+    if (!revision || !turnId) return;
+    let cancelled = false;
+    api({ action: "details", revision, label: turnId })
+      .then((files) => {
+        if (!cancelled) load({ revision, id: turnId, files });
+      })
+      .catch((e) => {
+        if (!cancelled) warn(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [revision, turnId]);
+  const activeFiles =
+    details && details.revision === revision && details.id === turnId
+      ? details.files
+      : undefined;
+  useEffect(() => {
+    if (activeFiles && pendingPath.current) {
+      document
+        .getElementById("file-" + pendingPath.current)
+        ?.scrollIntoView({ block: "nearest" });
+      pendingPath.current = "";
+    }
+  }, [activeFiles]);
+  function visit(id: number, path: string) {
+    go(id);
+    if (turn?.id === id && activeFiles)
+      requestAnimationFrame(() =>
+        document
+          .getElementById("file-" + path)
+          ?.scrollIntoView({ block: "nearest" }),
+      );
+    else pendingPath.current = path;
+  }
   const chosen = new Set(selected);
   const turns = all.filter((t) => keys(t).some((k) => chosen.has(k)));
   const visible = (only ? turns : all).filter((t) =>
@@ -133,6 +197,10 @@ function App() {
   }
   function dialog(value: string) {
     show(value);
+    suggest([]);
+    inspect(undefined);
+    showNet(value === "Check");
+    target("");
     review(undefined);
     warn("");
     notify("");
@@ -217,10 +285,14 @@ function App() {
   async function submit(action = modal.toLowerCase(), value = label) {
     if (busy) return;
     wait(true);
+    suggest([]);
     warn("");
     try {
       const p = await api({
         action,
+        onto: ["extract", "check", "export"].includes(action)
+          ? onto || undefined
+          : undefined,
         revision: data?.revision,
         label: value,
         selection: action === "restore" ? [backup] : selected,
@@ -228,9 +300,34 @@ function App() {
         messages: action === "extract" && !squash ? messages : undefined,
         squash: squash && action === "extract" ? subject : undefined,
         allowSensitive: allow,
-        token: preview?.token,
+        token: action === "check" ? undefined : preview?.token,
       });
-      if (action === "export") {
+      if (action === "load") {
+        select(p.ids);
+        filter(true);
+        search("");
+        go(Number(p.ids[0].split(".")[0]));
+        dialog("");
+        notify("Loaded @" + value);
+      } else if (
+        action === "save" ||
+        action === "forget" ||
+        action === "cancel"
+      ) {
+        dialog("");
+        await refresh(true);
+        notify(
+          action === "save"
+            ? "Saved @" + value
+            : action === "forget"
+              ? "Removed @" + value
+              : "Marker cleared. Files unchanged.",
+        );
+      } else if (action === "peek") {
+        inspect(p.diff);
+      } else if (action === "check") {
+        review(p);
+      } else if (action === "export") {
         const url = URL.createObjectURL(
           new Blob([Uint8Array.from(atob(p.patch), (c) => c.charCodeAt(0))], {
             type: "application/octet-stream",
@@ -244,7 +341,7 @@ function App() {
         dialog("");
         notify(
           "Downloaded the combined patch. Apply it against " +
-            data?.base.slice(0, 7) +
+            p.base.slice(0, 7) +
             ".",
         );
       } else if (["start", "checkpoint", "new", "use"].includes(action)) {
@@ -271,7 +368,28 @@ function App() {
         await refresh(true);
       }
     } catch (e) {
-      warn(String(e));
+      if (
+        e instanceof Error &&
+        "suggestion" in e &&
+        Array.isArray(e.suggestion)
+      ) {
+        suggest(e.suggestion);
+        display([]);
+        if (e.suggestion.length) {
+          try {
+            display(
+              await api({
+                action: "suggestion",
+                selection: e.suggestion,
+                revision: data?.revision,
+              }),
+            );
+          } catch {
+            suggest([]);
+          }
+        }
+      }
+      warn(e instanceof Error ? e.message : String(e));
       review(undefined);
     } finally {
       wait(false);
@@ -333,6 +451,16 @@ function App() {
         <div className="spacer" />
         <button
           type="button"
+          title="Saved selections"
+          onClick={() => dialog("Selections")}
+        >
+          <Bookmark />
+          <span>
+            Saved{data?.saved?.length ? " · " + data.saved.length : ""}
+          </span>
+        </button>
+        <button
+          type="button"
           title="Recovery"
           onClick={() => dialog("Recovery")}
         >
@@ -367,7 +495,21 @@ function App() {
       <section>
         <aside>
           <div className="heading">
-            Timeline <small>{all.length}</small>
+            <div className="navMode">
+              {(["Timeline", "Files"] as const).map((tab) => (
+                <button
+                  type="button"
+                  key={tab}
+                  aria-pressed={tab === mode}
+                  onClick={() => {
+                    browse(tab);
+                    search("");
+                  }}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
             <div className="spacer" />
             {recording ? (
               <button
@@ -392,10 +534,18 @@ function App() {
             )}
           </div>
           {recording && (
-            <p className="recording">
+            <button
+              type="button"
+              className="recording"
+              onClick={() => {
+                dialog("Recording");
+                void submit("peek");
+              }}
+            >
               <Circle />
               Recording · {recording.label}
-            </p>
+              <ScanEye />
+            </button>
           )}
           <div className="search">
             <Search />
@@ -403,17 +553,20 @@ function App() {
               ref={searchInput}
               type="search"
               aria-label="Search turns and files"
-              placeholder="Search turns and files"
+              placeholder={
+                mode === "Files" ? "Search filenames" : "Search turns and files"
+              }
               value={query}
               onChange={(e) => search(e.target.value)}
             />
             <kbd>/</kbd>
           </div>
           <div className="filters">
-            {box(visible.flatMap(keys), "Select visible turns")}
+            {mode === "Timeline" &&
+              box(visible.flatMap(keys), "Select visible turns")}
             <small>
               {visible.length === all.length
-                ? "All turns"
+                ? noun(all.length, "turn")
                 : noun(visible.length, "match").replace("matchs", "matches")}
             </small>
             <div className="spacer" />
@@ -426,78 +579,90 @@ function App() {
               Selected
             </button>
           </div>
-          {!visible.length && (
-            <p>
-              {all.length
-                ? "No matching turns. Clear the search or selection filter."
-                : "Your recorded turns will appear here."}
-            </p>
-          )}
-          {visible.map((t) => (
-            <article
-              id={"turn-" + t.id}
-              key={t.id}
-              className={t === turn ? "active" : ""}
-            >
-              <div className="card">
-                {box(keys(t), "Select turn " + t.id)}
-                <button
-                  type="button"
-                  aria-expanded={t === turn && expanded}
-                  onClick={() => {
-                    if (t === turn) expand(!expanded);
-                    else go(t.id);
-                  }}
+          {mode === "Files" ? (
+            <Explorer
+              turns={all}
+              query={query}
+              only={only}
+              chosen={chosen}
+              box={box}
+              visit={visit}
+            />
+          ) : (
+            <>
+              {!visible.length && (
+                <p>
+                  {all.length
+                    ? "No matching turns. Clear the search or selection filter."
+                    : "Your recorded turns will appear here."}
+                </p>
+              )}
+              {visible.map((t) => (
+                <article
+                  id={"turn-" + t.id}
+                  key={t.id}
+                  className={t === turn ? "active" : ""}
                 >
-                  <div>
-                    <small>
-                      #{two(t.id)}　{" "}
-                      {new Date(t.start).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </small>
-                    <div className="label">{t.label}</div>
-                    <small>
-                      {noun(t.files.length, "file")}　
-                      {stats(t.files.flatMap((f) => f.hunks))}
-                    </small>
-                  </div>
-                  {t === turn && expanded ? <ChevronDown /> : <ChevronRight />}
-                </button>
-              </div>
-              {t === turn &&
-                expanded &&
-                t.files.map((f) => (
-                  <div key={f.title} className="tree">
-                    {box(
-                      f.hunks.map((h) => h.key),
-                      "Select " + f.title,
-                    )}
+                  <div className="card">
+                    {box(keys(t), "Select turn " + t.id)}
                     <button
                       type="button"
+                      aria-expanded={t === turn && expanded}
                       onClick={() => {
-                        fold(collapsed.filter((p) => p !== f.title));
-                        document
-                          .getElementById("file-" + f.title)
-                          ?.scrollIntoView();
+                        if (t === turn) expand(!expanded);
+                        else go(t.id);
                       }}
                     >
-                      <FileCode2 />
-                      {f.title}
+                      <div>
+                        <small>
+                          #{two(t.id)}　{" "}
+                          {new Date(t.start).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </small>
+                        <div className="label">{t.label}</div>
+                        <small>
+                          {noun(t.files.length, "file")}　
+                          {stats(t.files.flatMap((f) => f.hunks))}
+                        </small>
+                      </div>
+                      {t === turn && expanded ? (
+                        <ChevronDown />
+                      ) : (
+                        <ChevronRight />
+                      )}
                     </button>
-                    <span className={f.status}>{f.status[0]}</span>
                   </div>
-                ))}
-            </article>
-          ))}
+                  {t === turn &&
+                    expanded &&
+                    t.files.map((f) => (
+                      <div key={f.title} className="tree">
+                        {box(
+                          f.hunks.map((h) => h.key),
+                          "Select " + f.title,
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => visit(t.id, f.title)}
+                        >
+                          <FileCode2 />
+                          {f.title}
+                        </button>
+                        <span className={f.status}>{f.status[0]}</span>
+                      </div>
+                    ))}
+                </article>
+              ))}
+            </>
+          )}
         </aside>
         <main key={data?.name + String(current)}>
           {data?.demo && (
             <p className="guide">
               <ShieldCheck />
-              Demo repository · Select turns 1 and 3, then extract a branch. Try
-              turn 4 alone to see a conflict.
+              Demo · Try turns 1 and 3 together, or check turn 4 alone to find
+              its missing edit.
             </p>
           )}
           {changedBase && (
@@ -564,7 +729,8 @@ function App() {
                   </button>
                 </div>
               </div>
-              {turn.files.map((f) => {
+              {!activeFiles && <p>Loading changes…</p>}
+              {activeFiles?.map((f) => {
                 const hidden = collapsed.includes(f.title);
                 const previous = all
                   .slice(0, current)
@@ -674,6 +840,18 @@ function App() {
         <div className="spacer" />
         <button
           type="button"
+          title="Check selection"
+          disabled={blocked}
+          onClick={() => {
+            dialog("Check");
+            void submit("check");
+          }}
+        >
+          <ScanEye />
+          <span>Check</span>
+        </button>
+        <button
+          type="button"
           title="Download patch"
           disabled={blocked}
           onClick={() => dialog("Export")}
@@ -712,7 +890,43 @@ function App() {
           close={() => dialog("")}
           busy={busy}
         >
-          {modal === "Shortcuts" ? (
+          {modal === "Selections" ? (
+            <Selections
+              saved={data?.saved ?? []}
+              count={selected.length}
+              submit={submit}
+              busy={busy}
+            />
+          ) : modal === "Recording" ? (
+            <>
+              <p>{recording?.label} · Changes so far</p>
+              {peek ? (
+                <Patch text={peek} />
+              ) : (
+                <p>{busy ? "Reading changes…" : "No changes yet."}</p>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => submit("peek")}
+              >
+                <RefreshCw />
+                Refresh changes
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm("Discard this marker? Files stay unchanged.")
+                  )
+                    void submit("cancel");
+                }}
+              >
+                Cancel recording
+              </button>
+            </>
+          ) : modal === "Shortcuts" ? (
             <pre>
               J / K　 Next / previous turn{"\n"}S　　　 Toggle turn{"\n"}E　　　
               Extract branch{"\n"}D　　　 Switch diff layout{"\n"}/　　　 Search
@@ -799,11 +1013,41 @@ function App() {
             </>
           ) : (
             <>
-              {modal === "Extract" ? (
+              {["Extract", "Check", "Export"].includes(modal) && (
+                <label className="target">
+                  Replay onto
+                  <select
+                    aria-label="Replay onto"
+                    value={onto}
+                    disabled={busy}
+                    onChange={(e) => {
+                      target(e.target.value);
+                      review(undefined);
+                      suggest([]);
+                      warn("");
+                    }}
+                  >
+                    <option value="">
+                      Session base · {data?.base.slice(0, 8)}
+                    </option>
+                    {data?.branches.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {modal === "Check" ? (
+                <p>
+                  Check the combined result without creating a branch. This
+                  verifies Git replay only.
+                </p>
+              ) : modal === "Extract" ? (
                 <>
                   <p>
-                    New branch from {data?.base.slice(0, 7)}. Your checkout
-                    stays unchanged. Prompt labels remain private.
+                    New branch from {onto || data?.base.slice(0, 7)}. Your
+                    checkout stays unchanged. Prompt labels remain private.
                   </p>
                   <label>
                     Branch name
@@ -859,7 +1103,7 @@ function App() {
               ) : modal === "Export" ? (
                 <p>
                   Download one combined Git patch against{" "}
-                  {data?.base.slice(0, 7)}. No branch or commits will be
+                  {onto || data?.base.slice(0, 7)}. No branch or commits will be
                   created. Review the patch before sharing.
                 </p>
               ) : (
@@ -887,35 +1131,29 @@ function App() {
               )}
               {preview && (
                 <>
-                  <p className="success">
-                    <Check />
-                    {preview.stat || "No net changes"}
-                  </p>
-                  <pre className="unified preview">
-                    {preview.diff
-                      .split("\n")
-                      .filter(
-                        (line) => !/^index [a-f0-9]+\.\.[a-f0-9]+/.test(line),
-                      )
-                      .map((line, i) => (
-                        <span
-                          // biome-ignore lint/suspicious/noArrayIndexKey: Lines are immutable within a preview.
-                          key={i}
-                          className={
-                            line.startsWith("+")
-                              ? "plus"
-                              : line.startsWith("-")
-                                ? "minus"
-                                : line.startsWith("@@")
-                                  ? "range"
-                                  : ""
-                          }
-                        >
-                          {line}
-                          {"\n"}
-                        </span>
-                      ))}
-                  </pre>
+                  <Summary value={preview} />
+                  {preview.commits.length > 0 && (
+                    <div className="modes viewMode">
+                      <button
+                        type="button"
+                        aria-pressed={!net}
+                        onClick={() => showNet(false)}
+                      >
+                        By commit
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={net}
+                        onClick={() => showNet(true)}
+                      >
+                        Final diff
+                      </button>
+                    </div>
+                  )}
+                  <Patch
+                    key={String(net) + preview.token}
+                    text={net ? preview.net : preview.diff}
+                  />
                 </>
               )}
               {(conflict || allow) && (
@@ -937,17 +1175,27 @@ function App() {
                 disabled={
                   busy || (squash && !subject.trim()) || (conflict && !allow)
                 }
-                onClick={() => submit()}
+                onClick={() => {
+                  if (modal === "Check" && preview) {
+                    const branchBase = onto;
+                    dialog("Extract");
+                    target(branchBase);
+                  } else void submit();
+                }}
               >
                 {busy
                   ? "Checking…"
-                  : modal === "Export"
-                    ? "Download patch"
-                    : preview
-                      ? modal === "Extract"
-                        ? "Create branch"
-                        : "Apply changes"
-                      : "Preview changes"}
+                  : modal === "Check"
+                    ? preview
+                      ? "Continue to extraction"
+                      : "Check selection"
+                    : modal === "Export"
+                      ? "Download patch"
+                      : preview
+                        ? modal === "Extract"
+                          ? "Create branch"
+                          : "Apply changes"
+                        : "Preview changes"}
                 <ArrowRight />
               </button>
             </>
@@ -955,8 +1203,46 @@ function App() {
           {error && (
             <p role="alert" className="error">
               <AlertTriangle />
-              {error}
+              {error.split(" Verified replay with additional hunks:")[0]}
             </p>
+          )}
+          {!!suggestion.length && (
+            <div className="repair">
+              <b>Git replay succeeds with these additions</b>
+              {all.flatMap((t) =>
+                t.files.flatMap((f) =>
+                  f.hunks
+                    .filter((h) => suggestion.includes(h.key))
+                    .map((h) => (
+                      <details key={h.key}>
+                        <summary>
+                          {h.key} · {f.title} · {t.label}
+                        </summary>
+                        <Patch
+                          text={
+                            suggestedDiff.find((diff) => diff.key === h.key)
+                              ?.text ?? "Loading…"
+                          }
+                        />
+                      </details>
+                    )),
+                ),
+              )}
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  select([...new Set([...selected, ...suggestion])]);
+                  review(undefined);
+                  warn("");
+                  suggest([]);
+                  approve(false);
+                }}
+              >
+                <Plus />
+                Include suggested hunks
+              </button>
+            </div>
           )}
         </Modal>
       )}

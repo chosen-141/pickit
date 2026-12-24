@@ -1,14 +1,15 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { basename } from "node:path";
 import { Store, git } from "./git.js";
+import { current, metadata, sessions, activate } from "./library.js";
+import { selectionStore, type Saved } from "./selection.js";
 import {
-  current,
-  metadata,
-  sessions,
-  activate,
-  expandSelection,
-} from "./library.js";
-import { selectSteps, replay } from "./replay.js";
+  selectSteps,
+  replay,
+  ReplayConflict,
+  suggest,
+  type Changes,
+} from "./replay.js";
 import { files } from "./patch.js";
 import { createHash } from "node:crypto";
 
@@ -23,6 +24,7 @@ type Turn = Marker & { after: string; end: string };
 type Backup = { before: string; after: string; date: string; action: string };
 type State = {
   version: 1;
+  saved?: Saved[];
   base: string;
   active?: Marker;
   turns: Turn[];
@@ -33,7 +35,8 @@ export type Request = {
   messages?: Record<number, string>;
   squash?: string;
   allowSensitive?: boolean;
-  action: "export" | "extract" | "commit" | "undo" | "restore";
+  onto?: string;
+  action: "check" | "export" | "extract" | "commit" | "undo" | "restore";
   selection: string[];
   branch?: string;
   test?: string;
@@ -70,6 +73,15 @@ export class Session extends Store {
         !hash(s.base) ||
         !Array.isArray(s.turns) ||
         !Array.isArray(s.backups) ||
+        (s.saved !== undefined &&
+          (!Array.isArray(s.saved) ||
+            !s.saved.every(
+              (v: Saved) =>
+                typeof v?.name === "string" &&
+                Array.isArray(v.ids) &&
+                v.ids.every((id) => typeof id === "string") &&
+                hash(v.digest),
+            ))) ||
         (s.active && !marker(s.active)) ||
         !s.turns.every(
           (t: Turn) => marker(t) && hash(t.after) && typeof t.end === "string",
@@ -179,10 +191,78 @@ export class Session extends Store {
       turn.before,
     ] as const;
   }
-  history() {
+  saveSelection(name: string, keys: string[]) {
+    this.state.saved ??= [];
+    const saved = this.state.saved;
+    if (saved.some((s) => s.name === name))
+      throw Error("Selection name is taken. Use a different name.");
+    const store = selectionStore(
+      this.state.turns.length,
+      (i) => this.changes(this.state.turns[i], i),
+      saved,
+    );
+    const item = store.capture(name, store.resolve(keys));
+    saved.push(item);
+    this.save();
+    return item;
+  }
+  loadSelection(name: string) {
+    return selectionStore(
+      this.state.turns.length,
+      (i) => this.changes(this.state.turns[i], i),
+      this.state.saved ?? [],
+    ).resolve(["@" + name]);
+  }
+  forget(name: string) {
+    const saved = this.state.saved ?? [];
+    if (!saved.some((x) => x.name === name)) throw Error("Selection not found");
+    this.state.saved = saved.filter((x) => x.name !== name);
+    this.save();
+  }
+  inspect() {
+    const active = this.state.active;
+    if (!active) throw Error("No open turn. Start recording first.");
+    return this.diff(active.before, this.snapshot());
+  }
+  details(i: number) {
+    const t = this.state.turns[i];
+    if (!t) throw Error("Turn not found");
+    return this.changes(t, i).map((f) => ({
+      ...f,
+      hunks: f.hunks.map(({ key, text }) => ({ key, text })),
+    }));
+  }
+  summary(i: number) {
+    return this.details(i).map((f) => ({
+      ...f,
+      hunks: f.hunks.map(({ key, text }) => ({
+        key,
+        added: text.match(/^\+/gm)?.length ?? 0,
+        removed: text.match(/^-/gm)?.length ?? 0,
+      })),
+    }));
+  }
+  cachedSummary(cache: Map<string, ReturnType<Session["summary"]>>, i: number) {
+    const t = this.state.turns[i],
+      id = [i, t.before, t.after].join(":");
+    const prior = cache.get(id);
+    if (prior) return prior;
+    const summary = this.summary(i);
+    if (cache.size >= 512) cache.delete(cache.keys().next().value!);
+    cache.set(id, summary);
+    return summary;
+  }
+  history(cache?: Map<string, ReturnType<Session["summary"]>>) {
     return {
       ...this.state,
       repo: basename(process.cwd()),
+      branches: git(
+        "for-each-ref",
+        "--format=%(refname:strip=2)",
+        "refs/heads/",
+      )
+        .split("\n")
+        .filter(Boolean),
       name: this.name,
       sessions: sessions(this.dir),
       revision: this.revision(),
@@ -204,32 +284,60 @@ export class Session extends Store {
               )
                 .split("\0")
                 .filter(Boolean),
-        files: this.changes(t, i).map((f) => ({
-          ...f,
-          hunks: f.hunks.map(({ key, text }) => ({ key, text })),
-        })),
+        files: cache ? this.cachedSummary(cache, i) : this.details(i),
       })),
     };
   }
-  plan(req: Request, confirm?: string) {
+  plan(req: Request, confirm?: string, diagnose = true) {
     const { action, branch } = req;
     if (this.state.active) throw Error("Finish recording first.");
     if (
-      !["undo", "restore", "extract", "commit", "export"].includes(action) ||
+      !["check", "undo", "restore", "extract", "commit", "export"].includes(
+        action,
+      ) ||
       !Array.isArray(req.selection) ||
       !req.selection.every((k) => typeof k === "string")
     )
       throw Error("Choose an action and changes.");
-    const base = this.state.base;
+    let base = this.state.base;
     const live = action === "undo" || action === "restore";
-    const publish = !live && action !== "export";
+    const check = action === "check";
+    const publish = !live && action !== "export" && !check;
+    if (req.onto !== undefined) {
+      if (
+        live ||
+        typeof req.onto !== "string" ||
+        !req.onto ||
+        req.onto.startsWith("-")
+      )
+        throw Error(
+          "Choose a local target branch for check, extract or export.",
+        );
+      const target = req.onto === "HEAD" ? "HEAD" : "refs/heads/" + req.onto;
+      if (target !== "HEAD") git("check-ref-format", target);
+      base = git(
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        target + "^{commit}",
+      );
+    }
     const count = this.state.turns.length;
-    const selection = expandSelection(req.selection.join(","), count);
+    const cache = new Map<number, Changes>();
+    const load = (i: number) => {
+      if (!cache.has(i)) cache.set(i, this.changes(this.state.turns[i], i));
+      return cache.get(i)!;
+    };
+    const selection = selectionStore(
+      count,
+      load,
+      this.state.saved ?? [],
+    ).resolve(req.selection);
     if (live && git("rev-parse", "HEAD") !== base)
       throw Error(
         "HEAD changed. Return to the session base before changing files.",
       );
-    if (!publish && (req.test || req.squash || req.messages))
+    if (!publish && !check && (req.test || req.squash || req.messages))
       throw Error("Commit and test options require extraction.");
     if (publish) {
       if (
@@ -245,7 +353,7 @@ export class Session extends Store {
       ? this.snapshot()
       : this.cmd("rev-parse", base + "^{tree}");
     this.cmd("read-tree", before);
-    const load = (i: number) => this.changes(this.state.turns[i], i);
+
     const steps =
       action === "restore" ? [] : selectSteps(selection, count, load);
     const sensitive = [
@@ -273,15 +381,56 @@ export class Session extends Store {
         throw Error("Choose one backup number.");
       this.apply(this.diff(b.after, b.before), false, false, true);
     }
-    const planned = replay(this, req, steps, before, load, count);
+    let result: ReturnType<typeof replay>;
+    try {
+      result = replay(this, req, steps, before, load, count);
+    } catch (error) {
+      if (diagnose && !live && error instanceof ReplayConflict) {
+        const keys = steps.flatMap((s) => s.keys);
+        suggest(error, keys, load, (ids) => {
+          this.plan(
+            { action: "check", selection: ids, onto: req.onto },
+            undefined,
+            false,
+          );
+        });
+      }
+      throw error;
+    }
+    const { commits: planned, merged } = result;
     const after = this.cmd("write-tree");
     const patch = this.diff(before, after);
-    if (!patch.length && !publish) throw Error("No net changes.");
+    if (!patch.length && !publish && !check) throw Error("No net changes.");
     const token = createHash("sha256")
       .update(
-        JSON.stringify([req, this.name, this.state, before, after, planned]),
+        JSON.stringify([
+          Object.entries(req)
+            .filter(([, v]) => v !== undefined)
+            .sort(([a], [b]) => a.localeCompare(b)),
+          this.name,
+          this.state,
+          base,
+          before,
+          after,
+          planned,
+        ]),
       )
       .digest("hex");
+    if (check && req.test) {
+      const tip = this.cmd(
+        "-c",
+        "user.name=Pickit",
+        "-c",
+        "user.email=check@example.invalid",
+        "commit-tree",
+        after,
+        "-p",
+        base,
+        "-m",
+        "Pickit verification",
+      );
+      this.test(tip, req.test);
+    }
     if (confirm) {
       if (confirm !== token && confirm !== "cli")
         throw Error("Preview changed. Review again.");
@@ -308,10 +457,15 @@ export class Session extends Store {
     }
     return {
       token,
+      base,
+      merged,
+      net: patch.toString(),
+      files: files(patch, 0).map((f) => ({ title: f.title, status: f.status })),
       commits: planned.map((c) => c.message),
-      diff: publish
-        ? planned.map((c) => c.message + "\n" + c.diff).join("\n")
-        : patch.toString(),
+      diff:
+        publish || check
+          ? planned.map((c) => c.message + "\n" + c.diff).join("\n")
+          : patch.toString(),
       branch,
       applied: !!confirm,
       patch: action === "export" ? patch.toString("base64") : undefined,

@@ -1,16 +1,52 @@
 import React, { useRef, useState, useEffect } from "react";
 import { ChevronRight, X } from "lucide-react";
-type Hunk = { text: string };
+type Hunk = { text?: string; added?: number; removed?: number };
 export function stats(hunks: Hunk[]) {
-  const lines = hunks
-    .map((h) => h.text)
-    .join("\n")
-    .split("\n");
+  const additions = hunks.reduce(
+    (n, h) => n + (h.added ?? h.text?.match(/^\+/gm)?.length ?? 0),
+    0,
+  );
+  const deletions = hunks.reduce(
+    (n, h) => n + (h.removed ?? h.text?.match(/^-/gm)?.length ?? 0),
+    0,
+  );
   return (
     <span className="stats">
-      <b>+{lines.filter((l) => l.startsWith("+")).length}</b>{" "}
-      <em>−{lines.filter((l) => l.startsWith("-")).length}</em>
+      <b>+{additions}</b> <em>−{deletions}</em>
     </span>
+  );
+}
+export function Patch({ text }: { text: string }) {
+  const [full, expand] = useState(false);
+  const lines = text.split("\n");
+  return (
+    <pre className="unified preview">
+      {(full ? lines : lines.slice(0, 500)).map((line, i) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: Patch lines have fixed positions within a preview.
+          key={i}
+          className={
+            line.startsWith("+")
+              ? "plus"
+              : line.startsWith("-")
+                ? "minus"
+                : line.startsWith("@@")
+                  ? "range"
+                  : line.startsWith("diff --git")
+                    ? "path"
+                    : ""
+          }
+        >
+          {line}
+          {"\n"}
+        </span>
+      ))}
+      {!full && lines.length > 500 && (
+        <button type="button" onClick={() => expand(true)}>
+          Show {lines.length - 500} more lines
+        </button>
+      )}
+    </pre>
   );
 }
 export function Diff({ text, unified }: { text: string; unified: boolean }) {

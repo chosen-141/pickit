@@ -719,3 +719,182 @@ h1 {
 .outside summary {
   color: var(--hint);
 }
+.navMode,
+.pathLabel,
+.pathRow,
+.saved,
+.target,
+.resultSummary .base {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.navMode {
+  gap: 2px;
+}
+.navMode button {
+  font-size: 14px;
+  color: var(--muted);
+  border-radius: 0;
+  padding: 7px;
+  border-bottom: 2px solid transparent;
+}
+.navMode button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: none;
+  color: var(--text);
+  font-weight: 650;
+}
+.recording {
+  width: 100%;
+}
+.recording .lucide:last-child {
+  margin-left: auto;
+  fill: none;
+  width: 18px;
+}
+.explorer .filters {
+  padding-top: 0;
+}
+.pathGroup {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  margin-bottom: 12px;
+}
+.pathLabel {
+  font: 13px/1.45 monospace;
+  overflow-wrap: anywhere;
+  padding: 12px 14px;
+}
+.pathRow {
+  border-top: 1px solid var(--line);
+  padding: 3px 9px 3px 14px;
+}
+.pathRow button {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px 3px;
+  font-size: 13px;
+}
+.pathRow button span:first-of-type {
+  flex: 1;
+}
+.pathRow .stats {
+  font-size: 11px;
+}
+.saved {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+.saved button:first-child {
+  flex: 1;
+  min-width: 0;
+  color: var(--accent);
+}
+.saved button small {
+  margin-left: auto;
+}
+.newSet {
+  margin-top: 16px;
+}
+.target {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+.target select {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: inherit;
+  padding: 9px;
+  border-radius: 6px;
+  max-width: 70%;
+}
+.resultSummary,
+.repair {
+  padding: 12px 14px;
+  margin: 16px 0;
+  background: var(--active);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.resultSummary .base {
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.resultSummary span {
+  display: inline-block;
+  min-width: 70px;
+}
+.viewMode {
+  display: flex;
+  width: fit-content;
+}
+.preview .path {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--line);
+}
+.modal:has(.resultSummary) {
+  width: min(780px, 94vw);
+}
+.repair p {
+  color: var(--text);
+}
+.repair .primary {
+  position: static;
+  margin: 0;
+  box-shadow: none;
+}
+@media (max-width: 1040px) {
+  footer button span {
+    display: none;
+  }
+  footer {
+    gap: 6px;
+  }
+}
+@media (max-width: 680px) {
+  header button,
+  footer button {
+    padding: 5px;
+  }
+  footer .primary {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .sessions {
+    max-width: 19vw;
+  }
+  footer button[title="Copy selection IDs"] {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  footer button:not(.primary) svg {
+    width: 15px;
+  }
+  footer {
+    gap: 1px;
+  }
+  header button[title="Keyboard shortcuts"] {
+    display: none;
+  }
+  .primary {
+    white-space: nowrap;
+  }
+}
+.repair summary {
+  color: var(--text);
+  font-size: 14px;
+}
+.recording svg:last-child {
+  fill: none;
+}
+.preview span.path {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}

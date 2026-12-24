@@ -8,6 +8,7 @@ test("review, extract, export, recover, record and switch sessions", async ({
   page,
   request,
 }) => {
+  test.setTimeout(90000);
   const child = spawn(process.execPath, ["dist/cli.js", "demo"]);
   let cwd;
   const lines = createInterface({ input: child.stdout });
@@ -34,8 +35,34 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await button("Extract branch").click();
     await preview();
     await expect(page.getByRole("alert")).toContainText("overlapping turns #1");
+    await page.locator(".repair summary").click();
+    await expect(page.locator(".repair pre")).toContainText("toLowerCase");
+    await button("Include suggested hunks").click();
+    await preview();
+    await button("Final diff").click();
+    await expect(page.locator(".preview")).toContainText("query ??");
+    await expect(page.locator(".preview")).not.toContainText("search.test.js");
     await page.keyboard.press("Escape");
-    await check("Select turn 4").uncheck();
+    await button("Files").click();
+    await expect(check("All changes to src/search.js")).toBeChecked();
+    await page.getByTitle("Saved selections").click();
+    await page.getByLabel("Selection name").fill("search");
+    await button("Save selection").click();
+    await page.getByTitle("Clear selection").click();
+    await page.getByTitle("Saved selections").click();
+    await page.getByText("@search", { exact: false }).first().click();
+    await expect(page.getByRole("status")).toContainText("Loaded @search");
+    await page.getByTitle("Check selection").click();
+    await expect(button("Continue to extraction")).toBeVisible();
+    await button("By commit").click();
+    await expect(page.locator(".preview")).toContainText("Pickit turn 4");
+    await button("Continue to extraction").click();
+    await page.getByLabel("Replay onto").selectOption("main");
+    await preview();
+    await expect(button("Create branch")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByTitle("Clear selection").click();
+    await button("Timeline").click();
     await check("Select turn 1").check();
     await check("Select turn 3").check();
     await page.getByRole("searchbox").fill("empty");
@@ -79,6 +106,9 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await button("Start recording").click();
     await button("Finish turn").waitFor();
     writeFileSync(join(cwd, "new.txt"), "more changes");
+    await page.getByText("Recording · Test recording").click();
+    await expect(page.locator(".preview")).toContainText("more changes");
+    await page.keyboard.press("Escape");
     await button("Finish turn").click();
     await expect(
       page.getByRole("heading", { name: "Test recording" }),

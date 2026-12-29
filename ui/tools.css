@@ -1,0 +1,472 @@
+.splitLaunch {
+  margin-right: 4px;
+}
+.splitLaunch svg {
+  color: var(--accent);
+}
+.findOptions,
+.allocation,
+.columnName,
+.chooseSource,
+.destination strong,
+.stages,
+.startRow,
+.hit button span,
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.findOptions {
+  margin: 3px 18px;
+  justify-content: space-between;
+}
+.findOptions button {
+  font-size: 12px;
+}
+.search.scope {
+  margin-top: 6px;
+}
+.instructions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 30px 14px;
+}
+.instructions svg {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+.instructions p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.hitGroup {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.hitGroup.focused {
+  border-color: var(--edge);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.hitGroup strong {
+  display: block;
+  padding: 11px 13px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hit {
+  border-top: 1px solid var(--line);
+  padding: 6px 6px 6px 13px;
+  align-items: flex-start;
+  gap: 5px;
+}
+.hit input {
+  margin-top: 8px;
+}
+.hit button {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  justify-content: stretch;
+  gap: 6px;
+  padding: 7px;
+  text-align: left;
+  font-size: 12px;
+}
+.hit button span {
+  justify-content: space-between;
+}
+.hit code {
+  font:
+    12px/1.6 Mono,
+    monospace;
+  white-space: pre-wrap;
+  color: var(--text);
+  padding: 5px;
+  border-radius: 5px;
+}
+.hit code mark {
+  color: var(--text);
+  box-shadow: 0 1px currentColor;
+}
+.modal:has(.planner) {
+  width: min(92vw, 850px);
+  scroll-padding-bottom: 106px;
+}
+.planner {
+  font-size: 13px;
+}
+.planner p {
+  line-height: 1.6;
+}
+.stages {
+  gap: 20px;
+  color: var(--muted);
+  margin: 10px 0 16px;
+  font-size: 13px;
+  font-weight: 540;
+}
+.stages span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.stages [aria-current] {
+  color: var(--accent);
+  font-weight: 660;
+}
+.planner b {
+  display: inline-grid;
+  place-items: center;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-weight: 630;
+}
+.stages b {
+  border-radius: 50%;
+}
+.stages b svg {
+  width: 14px;
+  height: 14px;
+}
+[aria-current="step"] b {
+  background: var(--cta);
+  color: white;
+}
+.dark [aria-current="step"] b {
+  color: #102b23;
+}
+.startRow {
+  margin: 14px 0;
+  justify-content: space-between;
+}
+.startRow label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+.startRow select {
+  margin: 0;
+  width: auto;
+  max-width: 310px;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.destinations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 12px;
+}
+.destination {
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.destination .columnName input {
+  margin: 0;
+  font-weight: 580;
+  padding: 9px;
+  min-width: 0;
+}
+.columnName button {
+  min-height: 24px;
+  padding: 0 !important;
+}
+.destination b,
+.matrix b {
+  background: var(--tint);
+  color: var(--accent);
+}
+.destination:nth-child(even) b,
+.matrix th:nth-child(odd) b {
+  background: var(--info);
+  color: var(--blue);
+}
+.destination strong {
+  font-size: 15px;
+}
+.destination p {
+  margin-block: 8px;
+}
+.destination .receipt {
+  margin-block: 8px 0;
+}
+.destination details {
+  margin: 8px 0 0;
+}
+.destination .preview {
+  background: var(--bg);
+}
+.planner > .destination {
+  margin-top: 13px;
+}
+.chooseSource {
+  justify-content: space-between;
+  margin-top: 10px;
+  gap: 12px;
+}
+.chooseSource select {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 13px;
+  min-width: 0;
+  flex: 1;
+}
+.chooseSource .choice {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 500;
+}
+.allocation {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 18px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.allocation .search {
+  margin: 0;
+  flex: 1;
+  max-width: 320px;
+  min-width: 150px;
+}
+.matrix {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: auto;
+  max-height: min(370px, 44vh);
+  scrollbar-width: thin;
+}
+.matrix table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+.matrix th,
+.matrix td {
+  padding: 9px 14px;
+  line-height: 1.45;
+  font-weight: 540;
+}
+.matrix thead th {
+  background: var(--surface);
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 12px;
+}
+.matrix tbody :is(th, td) {
+  border-top: 1px solid var(--line);
+}
+.matrix th:first-child {
+  overflow-wrap: anywhere;
+  min-width: 134px;
+}
+.matrix th span {
+  color: var(--muted);
+  display: inline-block;
+  min-width: 32px;
+  font:
+    12px Mono,
+    monospace;
+}
+.matrix th:not(:first-child),
+.matrix td {
+  text-align: center;
+  width: 100px;
+  min-width: 60px;
+  border-left: 1px solid var(--line);
+}
+.matrix input {
+  vertical-align: middle;
+}
+.matrix tr:hover {
+  background: var(--surface);
+}
+.matrix td.assigned {
+  background: var(--tint2);
+}
+.matrix td.assigned:nth-child(odd) {
+  background: var(--info);
+}
+.matrix td:nth-child(odd) input:is(:checked, :indeterminate) {
+  background-color: var(--blue);
+  border-color: var(--blue);
+}
+.planner .hint {
+  font-size: 12px;
+  margin: 10px 0;
+}
+.planner .confirmAction {
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  z-index: 2;
+}
+.planner .primary {
+  flex: none;
+}
+.planner .primary:only-child {
+  margin-left: auto;
+}
+.modal:has(.planner) .heading {
+  z-index: 3;
+}
+@media (max-width: 760px) {
+  .modal:has(.planner) {
+    width: 96vw;
+    padding-inline: 14px;
+  }
+  .planner .stages {
+    gap: 9px;
+    font-size: 12px;
+    justify-content: space-between;
+  }
+  .stages span {
+    gap: 4px;
+  }
+  .planner .destination {
+    padding: 11px;
+  }
+  .planner .startRow {
+    align-items: end;
+  }
+  .startRow label {
+    display: block;
+  }
+  .startRow select {
+    max-width: 100%;
+    margin-top: 5px;
+  }
+  .planner .confirmAction {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .planner .confirmAction button {
+    font-size: 12px;
+    padding: 10px;
+  }
+  .planner .confirmAction button.primary {
+    margin-left: auto;
+  }
+  .matrix th,
+  .matrix td {
+    padding: 9px;
+  }
+  .matrix th:not(:first-child),
+  .matrix td {
+    min-width: 46px;
+    width: 50px;
+  }
+  .planner .allocation .search {
+    max-width: none;
+  }
+  .navMode {
+    gap: 12px;
+  }
+  .findOptions {
+    justify-content: flex-start;
+  }
+  .planner input[type="checkbox"] {
+    width: 19px;
+    height: 19px;
+  }
+}
+.matrix input[type="checkbox"] {
+  display: inline-grid;
+}
+.matrix .turnToggle {
+  color: var(--text);
+  width: 100%;
+  justify-content: flex-start;
+  padding: 4px;
+  min-height: 29px;
+}
+.matrix .turnToggle svg {
+  width: 15px;
+  color: var(--muted);
+}
+.matrix .turnToggle span {
+  min-width: 23px;
+}
+.matrix tbody th:has(button) {
+  padding: 5px 8px;
+}
+.matrixFile th {
+  background: var(--surface);
+  font:
+    12px Mono,
+    monospace;
+}
+.matrixFile svg {
+  margin: 0 8px 0 12px;
+  vertical-align: middle;
+}
+.matrixBlock details {
+  margin: 0 0 0 28px;
+}
+.matrixBlock summary,
+.matrixBlock td[colspan] {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 470;
+}
+.matrixBlock .preview {
+  font-weight: 400;
+}
+.allocation select {
+  width: auto;
+  font-size: 12px;
+  max-width: 100%;
+  padding: 7px 9px;
+  margin: 0;
+}
+.matrix th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+.matrix thead th:first-child {
+  z-index: 3;
+  background: var(--surface);
+}
+.matrix thead th {
+  z-index: 2;
+}
+.matrix th:first-child {
+  max-width: min(600px, 48vw);
+}
+.matrixBlock .preview {
+  max-width: min(510px, 39vw);
+}
+.planner .repair strong {
+  display: block;
+  padding-bottom: 10px;
+}
+.planner .matrix {
+  isolation: isolate;
+}

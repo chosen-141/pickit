@@ -1,3 +1,5 @@
+import { split, splitOptions } from "../dist/split.js";
+import { findPage } from "../dist/find.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -474,4 +476,223 @@ test("renaming a turn updates local history and preserves saved patches", (t) =>
   assert.equal(reopened.history().turns[0].label, "Private label");
   assert.equal(reopened.plan(req).diff, before);
   assert.equal(read("a"), "hello");
+});
+
+const pair = () => ({
+  destinations: [
+    { branch: "topic/first", selection: ["1"] },
+    { branch: "topic/second", selection: ["2"] },
+  ],
+});
+
+test("split replays independent named and partial changes from one base", (t) => {
+  const { s, turn } = repo(t);
+  write("old", "user staged");
+  git("add", "old");
+  turn(() =>
+    write(
+      "a",
+      lines.replace("line 2\n", "first\n").replace("line 44\n", "second\n"),
+    ),
+  );
+  write("personal", "between turns");
+  turn(() => write("later", "later"));
+  s.saveSelection("half", ["1.1.1"]);
+  const start = git("status", "--porcelain");
+  const request = pair();
+  request.destinations[0].selection = ["@half", "2"];
+  request.destinations[0].squash = "One topic";
+  request.destinations[1].selection = ["1.1.2"];
+  request.onto = "main";
+  const preview = split(s, request);
+  assert.equal(preview.applied, false);
+  assert.equal(git("branch", "--list", "topic/*"), "");
+  assert.equal(preview.shared.length, 0);
+  const result = split(s, request, preview.token);
+  assert.equal(result.applied, true);
+  for (const { branch, tip } of result.branches) {
+    assert.equal(git("rev-parse", branch), tip);
+    assert.equal(git("rev-parse", branch + "^"), s.state.base);
+    assert.equal(git("show", branch + ":old"), "old");
+    assert.throws(() => git("show", branch + ":personal"));
+  }
+  assert.equal(
+    git("show", "topic/first:a"),
+    lines.replace("line 2\n", "first\n").trimEnd(),
+  );
+  assert.equal(
+    git("show", "topic/second:a"),
+    lines.replace("line 44\n", "second\n").trimEnd(),
+  );
+  assert.equal(git("log", "-1", "--format=%s", "topic/first"), "One topic");
+  assert.equal(git("show", "topic/first:later"), "later");
+  assert.throws(() => git("show", "topic/second:later"));
+  assert.equal(git("status", "--porcelain"), start);
+  assert.equal(git("branch", "--show-current"), "main");
+});
+test("split rejects dependent, invalid, sensitive and stale destinations without publishing any branch", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("a", "first"));
+  turn(() => write("a", "second"));
+  turn(() => write(".env", "private"));
+  const request = pair();
+  assert.throws(() => split(s, request, "cli"), /topic\/second.*overlapping/);
+  request.destinations[1].selection = ["3"];
+  assert.throws(() => split(s, request, "cli"), /Potential secrets/);
+  request.destinations[1].selection = ["1", "2"];
+  const preview = split(s, request);
+  assert.deepEqual(preview.shared, [
+    { id: "1.1.1", branches: ["topic/first", "topic/second"] },
+  ]);
+  request.destinations[1].squash = "Updated subject";
+  assert.throws(() => split(s, request, preview.token), /Preview changed/);
+  for (const branch of [
+    "topic/first",
+    "topic",
+    "topic/first/nested",
+    "TOPIC/first",
+    "bad name",
+    "-bad",
+  ]) {
+    request.destinations[1].branch = branch;
+    assert.throws(() => split(s, request, "cli"));
+  }
+  assert.equal(git("branch", "--list", "topic/*"), "");
+  assert.equal(read("a"), "second");
+});
+test("late ref collision rolls back the entire split transaction", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("one", "1"));
+  turn(() => write("two", "2"));
+  const publish = s.publish.bind(s);
+  s.publish = (...args) => {
+    git("branch", "topic/second", "main");
+    publish(...args);
+  };
+  assert.throws(
+    () => split(s, pair(), "cli"),
+    /already exists|cannot lock|reference/,
+  );
+  assert.equal(git("branch", "--list", "topic/first"), "");
+  assert.equal(git("rev-parse", "topic/second"), s.state.base);
+});
+test("a failing test on the second destination leaves no split branches or test worktrees", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("one", "1"));
+  turn(() => write("two", "2"));
+  const initial = git("worktree", "list", "--porcelain");
+  const request = {
+    ...pair(),
+    test: `node -e "if(require('node:fs').existsSync('two'))process.exit(5)"`,
+  };
+  const preview = split(s, request);
+  assert.throws(
+    () => split(s, request, preview.token),
+    /topic\/second.*Test failed/,
+  );
+  assert.equal(git("worktree", "list", "--porcelain"), initial);
+  assert.equal(git("branch", "--list", "topic/*"), "");
+});
+test("split parses CLI destinations, named selections and optional verification", () => {
+  const parsed = splitOptions([
+    "a=1,3",
+    "b=@saved",
+    "--onto",
+    "main",
+    "--test",
+    "echo ok",
+    "--apply",
+  ]);
+  assert.equal(parsed.apply, true);
+  assert.deepEqual(parsed.request.destinations, [
+    { branch: "a", selection: ["1", "3"] },
+    { branch: "b", selection: ["@saved"] },
+  ]);
+  assert.equal(parsed.request.onto, "main");
+  assert.throws(() =>
+    splitOptions(["a=1", "b=2", "--expect", "cli", "--apply"]),
+  );
+  assert.throws(() =>
+    splitOptions(["a=1", "b=2", "--json", "--test", "echo ok"]),
+  );
+  assert.throws(() => splitOptions(["a=1", "b=2", "--branch", "oops"]));
+});
+test("find matches changed lines only and reports old and new line numbers", (t) => {
+  const { s, turn } = repo(t);
+  turn(() =>
+    write(
+      "a",
+      lines
+        .replace("line 2\n", "My WORD\nword\n")
+        .replace("line 40\n", "word\n"),
+    ),
+  );
+  write("private", "word outside");
+  turn(() => write("other", "WORD\n"));
+  const find = (q) => findPage(s, q).results;
+  const matches = find({ text: "word", side: "added" });
+  assert.deepEqual(
+    matches.map((m) => [m.key, m.line, m.hits]),
+    [
+      ["1.1.1", 3, 2],
+      ["1.1.2", 42, 1],
+      ["2.1.1", 1, 1],
+    ],
+  );
+  assert.equal(
+    find({ text: "WORD", path: "other", exactCase: true }).length,
+    1,
+  );
+  assert.equal(find({ text: "Word", exactCase: true }).length, 0);
+  assert.equal(find({ text: "line 2", side: "removed" })[0].line, 3);
+  assert.equal(find({ text: "line 3" }).length, 0);
+  assert.equal(find({ text: "word outside" }).length, 0);
+  assert.equal(find({ text: "@@" }).length, 0);
+  assert.throws(() => find({ text: "", side: "added" }));
+});
+test("search pagination returns every block once, even across large turns", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => {
+    for (let i = 0; i < 105; i++) write("change" + i, "target");
+  });
+  const q = { text: "target" };
+  const first = findPage(s, q),
+    second = findPage(s, q, first.next);
+  assert.equal(first.results.length, 100);
+  assert.equal(second.results.length, 5);
+  assert.equal(
+    new Set([...first.results, ...second.results].map((m) => m.key)).size,
+    105,
+  );
+  assert.equal(second.next, undefined);
+});
+
+test("split refuses an existing branch prefix and a target that moves after tests", (t) => {
+  const { s, turn } = repo(t);
+  turn(() => write("first", "one"));
+  turn(() => write("second", "two"));
+  const request = { ...pair(), onto: "stable" };
+  git("branch", "stable");
+  request.destinations[0].branch = "main/chore";
+  assert.throws(() => split(s, request), /conflicts with main/);
+  request.destinations[0].branch = "topic/first";
+  const preview = split(s, request);
+  const publish = s.publish.bind(s);
+  s.publish = (...args) => {
+    const moved = git(
+      "commit-tree",
+      git("rev-parse", "HEAD^{tree}"),
+      "-p",
+      "HEAD",
+      "-m",
+      "new base",
+    );
+    git("update-ref", "refs/heads/stable", moved);
+    publish(...args);
+  };
+  assert.throws(
+    () => split(s, request, preview.token),
+    /expected|lock ref|verify/,
+  );
+  assert.equal(git("branch", "--list", "topic/*"), "");
 });

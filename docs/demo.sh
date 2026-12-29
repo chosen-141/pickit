@@ -31,6 +31,11 @@ import assert from 'node:assert/strict'
 assert.deepEqual(search([], ''), [])" > src/search.test.ts
 pickit checkpoint
 pickit history
+test "$(pickit find 'Ctrl+K' --ids)" = '2.1.1'
+pickit save search 1,3
+pickit split feature/search=@search feature/shortcut=2 --onto main --apply
+test "$(git diff --name-only main feature/shortcut)" = src/keys.ts
+test "$(git rev-list --count main..feature/search)" = 2
 pickit extract 1,3 --branch verify --apply
 test "$(git diff --name-only main verify)" = "$(printf 'src/search.test.ts\nsrc/search.ts')"
 test "$(git rev-list --count main..verify)" = 2

@@ -305,6 +305,15 @@ export class Session extends Store {
     };
   }
   plan(req: Request, confirm?: string, diagnose = true) {
+    return this.prepare(req, confirm, diagnose).output;
+  }
+  buildHead(base: string, planned: { message: string; tree: string }[]) {
+    let head = base;
+    for (const { message, tree } of planned)
+      head = this.cmd("commit-tree", tree, "-p", head, "-m", message);
+    return head;
+  }
+  prepare(req: Request, confirm?: string, diagnose = true) {
     const { action, branch } = req;
     if (this.state.active) throw Error("Finish recording first.");
     if (
@@ -360,10 +369,28 @@ export class Session extends Store {
         typeof branch !== "string" ||
         !branch ||
         branch.startsWith("-") ||
-        git("check-ref-format", "--branch", branch) !== branch ||
-        git("branch", "--list", branch)
+        git("check-ref-format", "--branch", branch) !== branch
       )
         throw Error("Choose a valid new branch name.");
+      const conflicts = git(
+        "for-each-ref",
+        "--format=%(refname:strip=2)",
+        "refs/heads/",
+      )
+        .split("\n")
+        .find(
+          (existing) =>
+            existing &&
+            (existing === branch ||
+              existing.startsWith(branch + "/") ||
+              branch.startsWith(existing + "/")),
+        );
+      if (conflicts)
+        throw Error(
+          "Choose a valid new branch name. This name conflicts with " +
+            conflicts +
+            ".",
+        );
     }
     const before = live
       ? this.snapshot()
@@ -465,37 +492,42 @@ export class Session extends Store {
         this.save();
         this.apply(patch, false, true);
       } else if (publish) {
-        let head = base;
-        for (const { message, tree } of planned)
-          head = this.cmd("commit-tree", tree, "-p", head, "-m", message);
+        const head = this.buildHead(base, planned);
         if (req.test) this.test(head, req.test);
-        this.publish(head, base, branch!);
+        this.publish([{ head, branch: branch! }], base, req.onto);
         tip = head;
       }
     }
     return {
-      token,
-      base,
-      merged,
-      net: patch.toString(),
-      files: files(patch, 0).map((f) => ({ title: f.title, status: f.status })),
-      commits: planned.map((c) => c.message),
-      diff:
-        publish || check
-          ? planned.map((c) => c.message + "\n" + c.diff).join("\n")
-          : patch.toString(),
-      branch,
-      applied: !!confirm,
-      tip,
-      patch: action === "export" ? patch.toString("base64") : undefined,
-      stat: this.cmd(
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--shortstat",
-        before,
-        after,
-      ).trim(),
+      planned,
+      ids: steps.flatMap((s) => s.keys),
+      output: {
+        token,
+        base,
+        merged,
+        net: patch.toString(),
+        files: files(patch, 0).map((f) => ({
+          title: f.title,
+          status: f.status,
+        })),
+        commits: planned.map((c) => c.message),
+        diff:
+          publish || check
+            ? planned.map((c) => c.message + "\n" + c.diff).join("\n")
+            : patch.toString(),
+        branch,
+        applied: !!confirm,
+        tip,
+        patch: action === "export" ? patch.toString("base64") : undefined,
+        stat: this.cmd(
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--shortstat",
+          before,
+          after,
+        ).trim(),
+      },
     };
   }
 }

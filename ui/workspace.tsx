@@ -292,6 +292,17 @@ export function Guide() {
           </div>
         </div>
         <div>
+          <GitBranch />
+          <div>
+            <strong>Split work into several branches</strong>
+            <p>
+              Choose Split branches to assign turns to separate branches. Use
+              checked edits for individual files or blocks. Review each branch
+              before creating them together.
+            </p>
+          </div>
+        </div>
+        <div>
           <Undo2 />
           <div>
             <strong>Undo changes your working files</strong>
@@ -312,6 +323,8 @@ export function Guide() {
           ["D", "Switch diff layout"],
           ["/", "Search the sidebar"],
           ["F", "Find code in this turn"],
+          ["G", "Search changed code across turns"],
+          ["B", "Split into several branches"],
           ["Ctrl / ⌘ Z", "Undo selection"],
           ["Shift + Ctrl / ⌘ Z", "Redo selection"],
           ["E", "Open extraction"],
@@ -329,9 +342,11 @@ export function Guide() {
 }
 
 export function Lesson({
+  split,
   choose,
   dismiss,
 }: {
+  split: () => void;
   choose: (ids: number[]) => void;
   dismiss: () => void;
 }) {
@@ -356,6 +371,10 @@ export function Lesson({
         onClick={() => choose([4])}
       >
         Try a missing dependency
+        <ChevronRight />
+      </button>
+      <button type="button" onClick={split}>
+        Try two branches
         <ChevronRight />
       </button>
     </div>

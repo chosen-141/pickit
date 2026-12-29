@@ -39,6 +39,38 @@ Opening a turn shows its diff. The highlighted turn is the one you are reading. 
 
 The current turn, review marks and checked blocks survive a refresh in the same tab. Use a saved selection for work you want to resume after the dashboard server restarts.
 
+## Find a changed line
+
+Open **Code** or press **G**. Enter a literal phrase, then narrow the matches by path, added or removed lines, or case. Open a result to jump to its block in the diff. A checkbox includes the entire selectable block. Files created or deleted in a turn are selected as a whole.
+
+```sh
+pickit find "toLowerCase" --added --path src/
+pickit find "Ctrl+K" --case-sensitive --json
+pickit find "query" --removed --ids
+```
+
+Pickit searches recorded additions and deletions in the current session. It skips unchanged context, binary content, excluded edits and the open recording. Matching is case-insensitive by default, including the optional path substring. Choose one of `--added` or `--removed` to limit the search. A query can contain up to 256 characters on one line.
+
+The result for each matching block shows its ID, the first matching line and a count of matching lines. Line numbers refer to the old file for removals and the new file for additions. **--json** includes snippets, which may contain private text. **--ids** prints only comma-separated block IDs and an empty line for no matches. Review the matched blocks before extracting them.
+
+## Split a session
+
+Each argument is a new local branch name followed by `=` and a selection. Choose 2–24 branches. Every branch starts at the same commit, so edits assigned to one branch stay independent of the others. The default produces one commit per selected turn. The dashboard also supports a separate squash subject per branch.
+
+```sh
+pickit save search 1,3
+pickit split feature/search=@search feature/keys=2 --onto main
+pickit split feature/search=@search feature/keys=2 --onto main --apply
+```
+
+- The first command saves the selection. The preview shows the diffs and lists blocks shared between branches. Shared edits are allowed. Unassigned edits stay in the checkout.
+- For a guarded apply, pass `--apply --expect TOKEN` with the same destinations, order and options as the preview. The token covers every plan. Any change to a selection, session, target commit or test command invalidates it.
+- **--test "npm test"** on an application runs the command once per proposed branch in separate disposable worktrees before creating any branch. Include the same option during preview to bind the command to the token. Preview alone does not run tests. Test commands must be trusted and can have side effects.
+- **--json** provides structured branch results, shared block IDs and the preview token. As with extraction, use shell tests without JSON. Review potential secrets before using **--allow-sensitive**.
+- Git creates the new branch references together. A failed replay, failing test, moved explicit target or occupied destination stops publication. There is no push or checkout.
+
+In the dashboard, **B** opens the planner. Checked edits seed the first column of a new plan. Open a turn to assign a file or block, or load a saved selection with the column menu. Filter for unassigned or shared edits, then review the final diff and commits for each branch. If Pickit finds a missing prerequisite, inspect it and add it to just the affected column. Run the preview again to verify the entire plan. Closing the dialog before creation keeps the draft in memory until you reload or switch sessions.
+
 ## Build a reusable selection
 
 **Timeline** groups changes by prompt. **Files** groups them by path across turns. In Files, search for a filename and use the path checkbox for its complete history, or use an individual row for one turn. Click the row to inspect its hunks. The selected-only filter retains your choices when searching. **Saved** stores selections in the current session. Loading replaces the current checkboxes.

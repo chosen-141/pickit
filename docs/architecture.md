@@ -21,6 +21,12 @@ Forward replay first attempts an exact patch in the private index. On a failure 
 
 After a forward conflict Pickit considers overlapping paths from up to 40 earlier turns. It tries up to eight revised selections, including individual hunks and groups. Each attempt starts from the target and repeats the entire replay without running tests, creating branches or updating the saved selection. These suggestions establish patch compatibility only.
 
+## Multi-branch publication
+
+Each destination reuses the extraction planner, beginning with a fresh private index at the common base. The combined preview token binds the ordered plan tokens and optional test command. Application repeats the plans, builds commits in the private object directory and runs any requested test against each proposed tip.
+
+After verification, Pickit imports a pack containing objects reachable from the new tips beyond the common base. It submits all branch creations together through `git update-ref --stdin`, including a check on the starting reference when selected with `--onto`. A late collision fails the transaction. A failed reference update can leave unreachable Git objects until garbage collection. The reference transaction cannot undo external effects of a test command.
+
 ## Boundaries
 
 Each worktree has a default session and optional named sessions. A current-session file selects a timeline. Finish the active marker before switching. Create another session to record a new base. No history inference, semantic dependency graph, sparse checkout, unresolved merges or submodule support. Binary and generated files can be large. Git subprocess buffers cap each result at 128 MiB. Dashboard history caches up to 512 turn summaries per server process. The browser requests the focused diff separately. Initial summary generation still reads the patches. Large individual turns, previews and CLI history can use significant memory.

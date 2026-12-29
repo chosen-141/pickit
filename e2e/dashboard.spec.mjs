@@ -49,6 +49,66 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await button("Mark reviewed").click();
     await expect(check("Select turn 1")).not.toBeChecked();
     await checkAccessibility();
+    await page.keyboard.press("g");
+    await page.getByLabel("Search changed code").fill("TERM");
+    await expect(page.locator(".hit")).toHaveCount(2);
+    await button("Match case").click();
+    await expect(page.getByText(/No changed lines/)).toBeVisible();
+    await button("Match case").click();
+    await button("Removed").click();
+    await expect(page.locator(".hit")).toHaveCount(1);
+    await check("Select match 4.1.1").check();
+    await checkAccessibility();
+    await page.locator(".hit button").click();
+    await expect(
+      page.getByRole("heading", { name: /Support missing queries/ }),
+    ).toBeVisible();
+    await expect(page.locator(".change").first()).toBeFocused();
+    await button("Timeline").click();
+    await expect(check("Select turn 4")).toBeChecked();
+    await page.getByTitle("Clear selection").click();
+    await button("Try two branches").click();
+    await expect(check("Turn 3 on A")).toBeChecked();
+    await checkAccessibility();
+    await check("Turn 4 on B").check();
+    await button("Preview branches").click();
+    await expect(page.getByRole("alert")).toContainText("feature/shortcuts");
+    await page.locator(".planner .repair summary").click();
+    await expect(page.locator(".planner .repair pre")).toContainText(
+      "toLowerCase",
+    );
+    await button("Include in B only").click();
+    await expect(check("Turn 1 on B")).toBeChecked({ indeterminate: true });
+    await page.getByLabel("Show turns").selectOption("shared");
+    await expect(page.locator(".matrix tbody tr")).toHaveCount(1);
+    await page.getByLabel("Show turns").selectOption("all");
+    await page.locator(".turnToggle").first().click();
+    await expect(check("src/search.test.js in turn 1 on B")).not.toBeChecked();
+    await check("src/search.js in turn 1 on B").uncheck();
+    await check("Turn 4 on B").uncheck();
+    await button("Preview branches").click();
+    await expect(button("Create 2 branches")).toBeVisible();
+    await button("Edit plan").click();
+    await page
+      .locator(".destinations .destination")
+      .first()
+      .getByLabel("Squash")
+      .check();
+    await page.getByLabel("Commit subject A").fill("Improve search");
+    await button("Preview branches").click();
+    await expect(button("Create 2 branches")).toBeVisible();
+    await page.getByText("Review final diff").first().click();
+    await expect(page.locator(".preview").first()).toContainText("toLowerCase");
+    await checkAccessibility();
+    await button("Create 2 branches").click();
+    await expect(page.getByRole("dialog").getByRole("status")).toContainText(
+      "Created 2 local branches",
+    );
+    await button("Done").click();
+    await page
+      .locator("article")
+      .getByText("Make search case insensitive")
+      .click();
     await page.keyboard.press("f");
     await page.getByPlaceholder("File name or code").fill("TOLOWERCASE");
     await expect(page.locator(".found")).toHaveCount(1);
@@ -142,6 +202,16 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await expect(button("Copy git diff")).toBeVisible();
     const git = (...args) =>
       execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    expect(git("branch", "--show-current")).toBe("main");
+    expect(git("diff", "--name-only", "main", "feature/shortcuts")).toBe(
+      "src/shortcut.js",
+    );
+    expect(git("diff", "--name-only", "main", "feature/search")).toBe(
+      "src/empty.js\nsrc/search.js\nsrc/search.test.js",
+    );
+    expect(git("log", "--format=%s", "main..feature/search")).toBe(
+      "Improve search",
+    );
     expect(git("log", "--format=%s", "main..feature/picked")).toBe(
       "Pickit turn 3\nNormalize input",
     );
@@ -194,6 +264,11 @@ test("review, extract, export, recover, record and switch sessions", async ({
       page.getByRole("heading", { name: /Support missing queries/ }),
     ).toBeVisible();
     await checkAccessibility();
+    await page.getByTitle("More actions").click();
+    await button("Split branches").click();
+    await expect(page.getByLabel("Branch A")).toBeVisible();
+    await checkAccessibility();
+    await page.keyboard.press("Escape");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(375);

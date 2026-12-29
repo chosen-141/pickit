@@ -1,3 +1,7 @@
+import { Planner, draftFor, type Draft } from "./split.js";
+import { CodeSearch } from "./search.js";
+import { GitFork } from "lucide-react";
+
 import {
   useWorkspace,
   Guide,
@@ -65,6 +69,7 @@ import {
   ScanEye,
 } from "lucide-react";
 import "./style.css";
+import "./tools.css";
 
 type Hunk = { key: string; text: string; added?: number; removed?: number };
 type FileChange = { title: string; status: string; hunks: Hunk[] };
@@ -104,6 +109,7 @@ async function api(payload: object) {
   if (!res.ok)
     throw Object.assign(Error(data.error.replace(/^Error: /, "")), {
       suggestion: data.suggestion,
+      column: data.column,
     });
   return data;
 }
@@ -119,7 +125,7 @@ function suggestedBranch(branches: string[]) {
 }
 function App() {
   const [suggestedDiff, display] = useState<Hunk[]>([]);
-  const [mode, browse] = useState<"Timeline" | "Files">("Timeline"),
+  const [mode, browse] = useState<"Timeline" | "Files" | "Code">("Timeline"),
     [onto, target] = useState(""),
     [net, showNet] = useState(false),
     [suggestion, suggest] = useState<string[]>([]),
@@ -130,6 +136,9 @@ function App() {
       files: FileChange[];
     }>();
   const pendingPath = useRef("");
+  const pendingBlock = useRef("");
+  const [draft, design] = useState<Draft>();
+  const splitDone = useRef(false);
   const [data, set] = useState<Data>(),
     [receipt, setReceipt] = useState<{ tip: string; base: string }>();
   const [modal, show] = useState(""),
@@ -257,6 +266,22 @@ function App() {
       pendingPath.current = "";
     }
   }, [activeFiles]);
+  const focusBlock = React.useCallback(() => {
+    const item = document.getElementById("block-" + pendingBlock.current);
+    if (!item) return;
+    pendingBlock.current = "";
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "start" });
+  }, []);
+  useEffect(() => {
+    if (activeFiles && pendingBlock.current) focusBlock();
+  }, [activeFiles, focusBlock]);
+  function jumpTo(id: number, key: string) {
+    dialog("");
+    go(id);
+    pendingBlock.current = key;
+    if (turn?.id === id && activeFiles) requestAnimationFrame(focusBlock);
+  }
   function visit(id: number, path: string) {
     go(id);
     if (turn?.id === id && activeFiles)
@@ -312,7 +337,16 @@ function App() {
       />
     );
   }
+  function planSplit(example = false) {
+    if (!all.length || busy || data?.active) return;
+    if (!draft || example) design(draftFor(all, selected, example));
+    dialog("Split branches");
+  }
   function dialog(value: string) {
+    if (splitDone.current) {
+      design(undefined);
+      splitDone.current = false;
+    }
     show(value);
     setReceipt(undefined);
     suggest([]);
@@ -340,6 +374,8 @@ function App() {
       });
       if (next.unchanged) return;
       if (data && next.name !== data.name) {
+        design(undefined);
+        browse("Timeline");
         filter(false);
         search("");
         list(false);
@@ -385,14 +421,19 @@ function App() {
         e.altKey
       )
         return;
-      if (e.key === "/") {
+      if (e.key === "b") planSplit();
+      if (e.key === "/" || e.key === "g") {
+        if (e.key === "g") {
+          browse("Code");
+          search("");
+        }
         e.preventDefault();
         showSide(true);
         list(true);
         requestAnimationFrame(() => searchInput.current?.focus());
       }
       if (e.key === "?") dialog("Shortcuts");
-      if (e.key === "j" || e.key === "k") {
+      if (mode !== "Code" && (e.key === "j" || e.key === "k")) {
         const index = visible.findIndex((t) => t.id === turn?.id);
         const next = visible[index + (e.key === "j" ? 1 : -1)];
         if (next) {
@@ -402,7 +443,7 @@ function App() {
             ?.scrollIntoView({ block: "nearest" });
         }
       }
-      if (e.key === "f" && activeFiles?.length) dialog("Find in turn");
+      if (e.key === "f" && turn?.files.length) dialog("Find in turn");
       if (e.key === "r" && turn) mark(turn.id);
       if (e.key === "n") nextPending();
       if (e.key === "Escape") list(false);
@@ -620,6 +661,16 @@ function App() {
         <div className="spacer" />
         <button
           type="button"
+          className="desktop outline splitLaunch"
+          title="Split branches"
+          disabled={busy || !!recording || !all.length}
+          onClick={() => planSplit()}
+        >
+          <GitFork />
+          <span>Split branches</span>
+        </button>
+        <button
+          type="button"
           title="Saved selections"
           onClick={() => dialog("Selections")}
         >
@@ -687,7 +738,7 @@ function App() {
         <aside aria-label="Recorded work">
           <div className="heading">
             <div className="navMode">
-              {(["Timeline", "Files"] as const).map((tab) => (
+              {(["Timeline", "Files", "Code"] as const).map((tab) => (
                 <button
                   type="button"
                   key={tab}
@@ -695,6 +746,8 @@ function App() {
                   onClick={() => {
                     browse(tab);
                     search("");
+                    if (tab === "Code")
+                      requestAnimationFrame(() => searchInput.current?.focus());
                   }}
                 >
                   {tab}
@@ -724,118 +777,145 @@ function App() {
             <input
               ref={searchInput}
               type="search"
-              aria-label="Search turns and files"
+              aria-label={
+                mode === "Code"
+                  ? "Search changed code"
+                  : "Search turns and files"
+              }
               placeholder={
-                mode === "Files" ? "Search filenames" : "Search turns and files"
+                mode === "Code"
+                  ? "Search changed code"
+                  : mode === "Files"
+                    ? "Search filenames"
+                    : "Search turns and files"
               }
               value={query}
               onChange={(e) => search(e.target.value)}
             />
             <kbd>/</kbd>
           </div>
-          <div className="filters">
-            {mode === "Timeline" &&
-              box(visible.flatMap(keys), "Select visible turns")}
-            <small>
-              {visible.length === all.length
-                ? noun(all.length, "turn")
-                : noun(visible.length, "match").replace("matchs", "matches")}
-            </small>
-            <div className="spacer" />
-            <button
-              type="button"
-              aria-pressed={only}
-              onClick={() => filter(!only)}
-            >
-              <ListChecks />
-              Selected
-            </button>
-          </div>
-          <div className="turnList">
-            {mode === "Files" ? (
-              <Explorer
-                turns={all}
-                query={query}
-                only={only}
-                chosen={chosen}
-                box={box}
-                visit={visit}
-              />
-            ) : (
-              <>
-                {!visible.length && (
-                  <p>
-                    {all.length
-                      ? "No matching turns. Clear the search or selection filter."
-                      : "Your recorded turns will appear here."}
-                  </p>
-                )}
-                {visible.map((t) => (
-                  <article
-                    id={"turn-" + t.id}
-                    key={t.id}
-                    className={t === turn ? "active" : ""}
-                  >
-                    <div className="card">
-                      {box(keys(t), "Select turn " + t.id)}
-                      <button
-                        type="button"
-                        aria-expanded={t === turn && expanded}
-                        onClick={() => {
-                          if (t === turn && !compact) expand(!expanded);
-                          else go(t.id);
-                        }}
+          {mode === "Code" ? (
+            <CodeSearch
+              revision={revision ?? ""}
+              turns={all}
+              request={api}
+              query={query}
+              box={box}
+              current={turn?.id}
+              jump={(m) => jumpTo(m.turn, m.key)}
+            />
+          ) : (
+            <>
+              <div className="filters">
+                {mode === "Timeline" &&
+                  box(visible.flatMap(keys), "Select visible turns")}
+                <small>
+                  {visible.length === all.length
+                    ? noun(all.length, "turn")
+                    : noun(visible.length, "match").replace(
+                        "matchs",
+                        "matches",
+                      )}
+                </small>
+                <div className="spacer" />
+                <button
+                  type="button"
+                  aria-pressed={only}
+                  onClick={() => filter(!only)}
+                >
+                  <ListChecks />
+                  Selected
+                </button>
+              </div>
+              <div className="turnList">
+                {mode === "Files" ? (
+                  <Explorer
+                    turns={all}
+                    query={query}
+                    only={only}
+                    chosen={chosen}
+                    box={box}
+                    visit={visit}
+                  />
+                ) : (
+                  <>
+                    {!visible.length && (
+                      <p>
+                        {all.length
+                          ? "No matching turns. Clear the search or selection filter."
+                          : "Your recorded turns will appear here."}
+                      </p>
+                    )}
+                    {visible.map((t) => (
+                      <article
+                        id={"turn-" + t.id}
+                        key={t.id}
+                        className={t === turn ? "active" : ""}
                       >
-                        <div>
-                          <small>
-                            <span className="turnNumber">Turn {two(t.id)}</span>
-                            {reviewed.includes(t.id) && (
-                              <span className="done" title="Reviewed">
-                                <CircleCheck /> Reviewed
-                              </span>
-                            )}
-                            <span className="spacer" />
-                            {new Date(t.start).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </small>
-                          <div className="label">{t.label}</div>
-                          <small>
-                            {noun(t.files.length, "file")}　
-                            {stats(t.files.flatMap((f) => f.hunks))}
-                          </small>
-                        </div>
-                        {t === turn && expanded ? (
-                          <ChevronDown />
-                        ) : (
-                          <ChevronRight />
-                        )}
-                      </button>
-                    </div>
-                    {t === turn &&
-                      expanded &&
-                      t.files.map((f) => (
-                        <div key={f.title} className="tree">
-                          {box(
-                            f.hunks.map((h) => h.key),
-                            "Select " + f.title,
-                          )}
+                        <div className="card">
+                          {box(keys(t), "Select turn " + t.id)}
                           <button
                             type="button"
-                            onClick={() => visit(t.id, f.title)}
+                            aria-expanded={t === turn && expanded}
+                            onClick={() => {
+                              if (t === turn && !compact) expand(!expanded);
+                              else go(t.id);
+                            }}
                           >
-                            <FileCode2 />
-                            {f.title}
+                            <div>
+                              <small>
+                                <span className="turnNumber">
+                                  Turn {two(t.id)}
+                                </span>
+                                {reviewed.includes(t.id) && (
+                                  <span className="done" title="Reviewed">
+                                    <CircleCheck /> Reviewed
+                                  </span>
+                                )}
+                                <span className="spacer" />
+                                {new Date(t.start).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </small>
+                              <div className="label">{t.label}</div>
+                              <small>
+                                {noun(t.files.length, "file")}　
+                                {stats(t.files.flatMap((f) => f.hunks))}
+                              </small>
+                            </div>
+                            {t === turn && expanded ? (
+                              <ChevronDown />
+                            ) : (
+                              <ChevronRight />
+                            )}
                           </button>
-                          <span className={f.status}>{f.status[0]}</span>
                         </div>
-                      ))}
-                  </article>
-                ))}
-              </>
-            )}
-          </div>
+                        {t === turn &&
+                          expanded &&
+                          t.files.map((f) => (
+                            <div key={f.title} className="tree">
+                              {box(
+                                f.hunks.map((h) => h.key),
+                                "Select " + f.title,
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => visit(t.id, f.title)}
+                              >
+                                <FileCode2 />
+                                {f.title}
+                              </button>
+                              <span className={f.status}>{f.status[0]}</span>
+                            </div>
+                          ))}
+                      </article>
+                    ))}
+                  </>
+                )}
+              </div>
+            </>
+          )}
           {!!all.length && (
             <div className="progress">
               <div>
@@ -885,6 +965,7 @@ function App() {
             all.length >= 4 &&
             demoTips && (
               <Lesson
+                split={() => planSplit(true)}
                 choose={example}
                 dismiss={() => {
                   tips(false);
@@ -1279,29 +1360,46 @@ function App() {
           close={() => dialog("")}
           busy={busy}
         >
-          {modal === "Find in turn" ? (
+          {modal === "Split branches" && draft && data ? (
+            <Planner
+              draft={draft}
+              details={(id) => api({ action: "details", revision, label: id })}
+              update={design}
+              turns={all}
+              base={data.base}
+              branches={data.branches}
+              selected={selected}
+              saved={data.saved ?? []}
+              busy={busy}
+              close={() => {
+                design(undefined);
+                dialog("");
+              }}
+              run={async (args) => {
+                wait(true);
+                try {
+                  const result = await api({
+                    action: "split",
+                    revision,
+                    ...args,
+                  });
+                  if (result.applied) {
+                    splitDone.current = true;
+                    await refresh(true);
+                  }
+                  return result;
+                } finally {
+                  wait(false);
+                }
+              }}
+            />
+          ) : modal === "Find in turn" && !activeFiles ? (
+            <p role="status">Loading changes…</p>
+          ) : modal === "Find in turn" ? (
             <FindChange
               files={activeFiles ?? []}
               box={box}
-              jump={(key) => {
-                fold(
-                  collapsed.filter(
-                    (title) =>
-                      !activeFiles?.some(
-                        (f) =>
-                          f.title === title &&
-                          f.hunks.some((h) => h.key === key),
-                      ),
-                  ),
-                );
-                dialog("");
-                list(false);
-                requestAnimationFrame(() => {
-                  const item = document.getElementById("block-" + key);
-                  item?.focus({ preventScroll: true });
-                  item?.scrollIntoView({ block: "start" });
-                });
-              }}
+              jump={(key) => jumpTo(Number(key.split(".")[0]), key)}
             />
           ) : modal === "Your selection" ? (
             <SelectionList
@@ -1317,6 +1415,14 @@ function App() {
             />
           ) : modal === "Actions" ? (
             <>
+              <button
+                type="button"
+                disabled={busy || !!recording || !all.length}
+                onClick={() => planSplit()}
+              >
+                <GitFork />
+                Split branches
+              </button>
               <button
                 type="button"
                 disabled={blocked}

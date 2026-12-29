@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 · Split a session into independent branches
+
+Install the downloaded archive with `npm install -g ./chosen-141-pickit-0.5.0.tgz` and run `pickit demo`. Choose **Try two branches** to preview the search and keyboard shortcut changes independently. Requires Node.js 22.13+ and Git.
+
+- Press **B** to assign turns, files and blocks to 2–24 branches. Filter unassigned and shared work, load saved selections and squash individual branches.
+- Inspect suggested prerequisite edits and include them only in the branch that needs them. Preview each final diff and commit list.
+- Use `pickit split feature/search=1,3 feature/keys=2` to preview in the terminal. Add `--apply` to create the branches together. Optional tests run separately for each branch before publication.
+- Press **G** or use `pickit find` to search changed code across the session. Filter by path, case or direction. Use `--ids` for reusable block IDs.
+- Explicit starting refs are checked again during publication. Existing sessions and saved selections remain compatible.
+
+Branches are local. Git replay verifies patch compatibility. Project tests remain necessary to check behavior. Claude Code and Codex CLI hook adapters remain experimental.
+
 ## 0.4.0 · Review long sessions and find the edits you need
 
 Install the downloaded archive with `npm install -g ./chosen-141-pickit-0.4.0.tgz` and run `pickit demo`. Choose **Pick turns 1 and 3** to try a two-commit extraction. Requires Node.js 22.13+ and Git.

@@ -13,30 +13,30 @@ pickit extract 1,3 --branch feature/search --apply   # two commits
 
 [Try the demo](#try-the-demo) · [CLI reference](docs/cli.md) · [Agent setup](docs/compatibility.md) · [Recovery](docs/architecture.md) · [Releases](https://github.com/chosen-141/pickit/releases)
 
-![Pickit reviews changes from turns 1 and 3, previews two commits and creates feature/search while leaving the checkout unchanged](assets/demo.gif)
+![Pickit finds changed code across turns, assigns edits to two branches, previews each diff and creates both local branches](assets/demo.gif)
 
 ## Try the demo
 
 You need **Node.js 22.13+** and modern **Git**. Pickit runs locally without AI credentials, a hosted service or a runtime package install beyond the CLI itself.
 
 ```sh
-npm install -g https://github.com/chosen-141/pickit/releases/download/v0.4.0/chosen-141-pickit-0.4.0.tgz
+npm install -g https://github.com/chosen-141/pickit/releases/download/v0.5.0/chosen-141-pickit-0.5.0.tgz
 pickit demo
 ```
 
 Open the private URL printed in your terminal. The demo creates a temporary Git repository with four real turns. It prints the path so you can inspect it afterwards.
 
-1. Choose **Pick turns 1 and 3**. Click the selection count at the bottom to see the three files that will go into the new branch. Close the list with Escape.
-2. Choose **Extract branch**, name it `feature/search` and edit the two commit messages. Choose **Preview changes** and compare **By commit** with **Final diff**.
-3. Choose **Create branch**. In the demo repository, run `git diff main feature/search` or use **Copy git diff**. Your current branch still has the shortcut edit.
-4. Choose **Try a missing dependency** and then **Check**. Turn 4 needs an earlier change. Inspect the proposed block and choose **Include suggested hunks**, then **Check selection**. The test file from turn 1 stays out.
+1. Open **Code** in the sidebar and search for `term`. Turn 1 introduced it. Turn 4 edited it. Open a result to see the surrounding code.
+2. Choose **Try two branches**. Column A has turns 1 and 3 for search. Column B has turn 2 for keyboard shortcuts. Expand a turn to choose individual files and blocks.
+3. Choose **Preview branches** and inspect both final diffs. **Create 2 branches** makes two independent local branches. The original checkout still contains all four edits and your notes.
+4. To try a dependency conflict, choose **Try a missing dependency** and then **Check**. Inspect the proposed block and choose **Include suggested hunks**, then **Check selection**. The test file from turn 1 stays out.
 
 Press Ctrl+C to stop the server. The demo directory stays available until you or your OS remove it.
 
 <details>
 <summary>Local install, checksum verification and source builds</summary>
 
-Download the archive and SHA256SUMS from the [release](https://github.com/chosen-141/pickit/releases/tag/v0.4.0). In the download directory run `sha256sum --check SHA256SUMS` on Linux or `shasum -a 256 --check SHA256SUMS` on macOS. Install with `npm install -g ./chosen-141-pickit-0.4.0.tgz`. To avoid global installation, use `npm install --prefix ./tools ./chosen-141-pickit-0.4.0.tgz` and run `./tools/node_modules/.bin/pickit demo`.
+Download the archive and SHA256SUMS from the [release](https://github.com/chosen-141/pickit/releases/tag/v0.5.0). In the download directory run `sha256sum --check SHA256SUMS` on Linux or `shasum -a 256 --check SHA256SUMS` on macOS. Install with `npm install -g ./chosen-141-pickit-0.5.0.tgz`. To avoid global installation, use `npm install --prefix ./tools ./chosen-141-pickit-0.5.0.tgz` and run `./tools/node_modules/.bin/pickit demo`.
 
 You can also build from source.
 
@@ -69,11 +69,27 @@ pickit diff 1
 
 For one-shot commands, use `pickit run "Format source" -- npm run format`. See [experimental Claude Code and Codex hooks](docs/compatibility.md) for opt-in automation.
 
+## Split a session into independent branches
+
+Use **Split branches** or press **B**. Each branch starts at the same commit. Assign turns, individual files, or blocks. You can also load named selections. Filter to **With unassigned edits** to check what you left out or **With shared edits** to review overlap. Squash one branch while keeping separate commits on another.
+
+For the same example in a fresh demo repository, run these commands from the demo path.
+
+```sh
+pickit find term --added
+pickit split feature/search=1,3 feature/shortcuts=2
+pickit split feature/search=1,3 feature/shortcuts=2 --apply
+git diff --stat main feature/search
+git diff --stat main feature/shortcuts
+```
+
+Pickit checks every branch before creating any of them. If a replay or optional test fails, it creates none. See the [split reference](docs/cli.md#split-a-session) for named selections, tests and preview tokens.
+
 ## Review a long session
 
 | You want to… | In the dashboard |
 | --- | --- |
-| Find a change | Press **/** to search turns and paths. Press **F** to find code added or removed in the open turn. |
+| Find a change | Use **/** for turn labels and paths, **G** for changed code across the session, and **F** for the open turn. |
 | Keep track of your place | Press **R** to mark a turn reviewed, then **N** for the next unreviewed turn. Review marks leave the checkboxes alone. |
 | Keep just part of a turn | Select individual files or blocks. Click the selection count to see the full list, remove files or save it for later. |
 | Fix a mistaken selection | Press **Ctrl+Z** or **⌘Z**. Add **Shift** to redo. The red **Undo** action edits your working files. |

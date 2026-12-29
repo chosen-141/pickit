@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process";
 import { demo } from "./demo.js";
 import { sessions } from "./library.js";
 import { ReplayConflict } from "./replay.js";
+import { findPage, findCli } from "./find.js";
+import { split, splitOptions, SplitConflict } from "./split.js";
 import { Session } from "./session.js";
 
 const [cmd = "dashboard", ...args] = process.argv.slice(2);
@@ -29,17 +31,19 @@ Record       pickit init
              pickit peek | checkpoint | cancel
              pickit run "Label" -- command [args...]
 Organize     pickit label 2 "A clearer turn name"
+Search       pickit find TEXT [--path PATH] [--added | --removed] [--case-sensitive] [--json | --ids]
 Inspect      pickit status | history [--json] | diff [turn] [--before] | doctor
 Sessions     pickit sessions | new NAME | use NAME
 Selections   pickit save NAME 1,3-5 | saved | forget NAME
 Verify       pickit check @NAME [--onto main] [--test "npm test"]
 Extract      pickit extract 1,3-5 --branch topic [--onto main] [--squash "Subject"] [--test "npm test"]
+Split        pickit split feature/search=1,3 feature/keys=2 [--onto main] [--test "npm test"] [--apply]
 Export       pickit export 1.2,3.1.2 --output changes.patch
 Recover      pickit undo 2 | restore BACKUP_NUMBER
 Integrate    pickit hook [--include-prompt] < event.json
 
 Select a turn, turn.file, turn.file.hunk or inclusive range.
-Extract (alias commit), undo and restore preview first. Add --apply to execute. Use --expect TOKEN to require the same preview.
+Extract (alias commit), split, undo and restore preview first. Add --apply to execute. Use --expect TOKEN to require the same preview.
 Use --json for machine-readable results and --allow-sensitive only after review.`);
   const cwd = process.cwd();
   if (cmd === "demo") console.log("Demo repository:", demo());
@@ -134,6 +138,9 @@ Use --json for machine-readable results and --allow-sensitive only after review.
         }
         const {
           action,
+          query,
+          cursor,
+          destinations,
           selection,
           branch,
           token,
@@ -157,6 +164,10 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           if (revision !== s.revision())
             throw Error("Session changed. Refresh before continuing.");
           switch (action) {
+            case "find":
+              return findPage(s, query, cursor);
+            case "split":
+              return split(s, { destinations, onto, allowSensitive }, token);
             case "suggestion": {
               if (!Array.isArray(selection) || selection.length > 1000)
                 throw Error("Invalid selection.");
@@ -225,6 +236,7 @@ Use --json for machine-readable results and --allow-sensitive only after review.
         res.end(
           JSON.stringify({
             error: String(e),
+            column: e instanceof SplitConflict ? e.column : undefined,
             suggestion: e instanceof ReplayConflict ? e.suggestion : [],
           }),
         );
@@ -241,6 +253,36 @@ Use --json for machine-readable results and --allow-sensitive only after review.
   }
   locked((s) => {
     switch (cmd) {
+      case "find":
+        return findCli(s, args);
+      case "split": {
+        const { request, apply, json, expect } = splitOptions(args);
+        const result = split(s, request, apply ? (expect ?? "cli") : undefined);
+        if (json) return console.log(JSON.stringify(result));
+        console.log("Starting commit", result.base);
+        for (const branch of result.branches) {
+          console.log(
+            "\n",
+            branch.branch,
+            "·",
+            branch.stat || "No net changes",
+          );
+          console.log(branch.diff);
+        }
+        if (result.shared.length)
+          console.log(
+            "Shared blocks",
+            result.shared.map((m) => m.id).join(", "),
+          );
+        return console.log(
+          result.applied
+            ? "Created " +
+                result.branches.length +
+                " branches. Checkout unchanged."
+            : "Preview only. To create all branches add --apply --expect " +
+                result.token,
+        );
+      }
       case "hook":
         return s.hook(
           JSON.parse(readFileSync(0, "utf8")),
@@ -406,11 +448,14 @@ try {
 } catch (e) {
   if (
     args.includes("--json") &&
-    ["check", "extract", "commit", "undo", "restore"].includes(cmd)
+    ["check", "extract", "commit", "undo", "restore", "find", "split"].includes(
+      cmd,
+    )
   )
     console.log(
       JSON.stringify({
         error: String(e),
+        column: e instanceof SplitConflict ? e.column : undefined,
         suggestion: e instanceof ReplayConflict ? e.suggestion : [],
       }),
     );

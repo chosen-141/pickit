@@ -196,13 +196,33 @@ export class Store {
       }
     }
   }
-  publish(head: string, base: string, name: string) {
+  publish(
+    tips: { head: string; branch: string }[],
+    base: string,
+    onto?: string,
+  ) {
+    // Copy reachable objects first, then create every new ref in one transaction.
+    // "create" fails if another writer created any destination since preview.
     const pack = this.raw(
       ["pack-objects", "--stdout", "--revs"],
-      head + "\n^" + base + "\n",
+      [...tips.map((t) => t.head), "^" + base, ""].join("\n"),
     );
     run(["index-pack", "--stdin"], pack);
-    git("update-ref", "refs/heads/" + name, head, "");
+    const commands = ["start"];
+    if (onto)
+      commands.push(
+        "verify " +
+          (onto === "HEAD" ? "HEAD" : "refs/heads/" + onto) +
+          " " +
+          base,
+      );
+    for (const { branch, head } of tips) {
+      const ref = "refs/heads/" + branch;
+      git("check-ref-format", ref);
+      commands.push("option no-deref", "create " + ref + " " + head);
+    }
+    commands.push("prepare", "commit", "");
+    run(["update-ref", "--stdin"], commands.join("\n"));
   }
   test(head: string, command: string) {
     const dir = mkdtempSync(join(tmpdir(), "pickit-"));

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 · Find a regression and recover the file that worked
+
+Install the attached archive with `npm install -g ./chosen-141-pickit-0.6.0.tgz` and run `pickit demo --trace` with Node.js 22.13+ and Git. Open **Inspect trace** to see a test fail on turn 1 and pass again on turn 4. **Try two branches** puts the fix on the search branch.
+
+- Already have edits? Preview working files or staged changes in an empty session. Capture one turn and select files or blocks from it. Your checkout and staging area stay in place.
+- Run `pickit trace --test "npm test"` in a trusted project to test saved snapshots in temporary worktrees. Edits between turns get their own results. Run `pickit trace` to reopen the last report.
+- Press **C** to compare any two snapshots, swap the direction, inspect a test result or download either version. Use `pickit compare 1 before:2` to isolate changes between turns.
+- Recover exact file contents into a new file with `pickit copy 1 src/search.js --output ../saved.js`. Existing destinations are protected.
+
+Captures cannot reconstruct prior prompts. Test commands run with your permissions and may need dependency setup. Claude Code and Codex CLI hooks remain experimental. See the [field guide](https://github.com/chosen-141/pickit/blob/v0.6.0/docs/cli.md).
+
 ## 0.5.0 · Split a session into independent branches
 
 Install the downloaded archive with `npm install -g ./chosen-141-pickit-0.5.0.tgz` and run `pickit demo`. Choose **Try two branches** to preview the search and keyboard shortcut changes independently. Requires Node.js 22.13+ and Git.

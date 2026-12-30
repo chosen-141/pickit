@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -77,12 +77,21 @@ export class Store {
   cmd(...args: string[]) {
     return this.raw(args).toString().trimEnd();
   }
-  snapshot() {
+  snapshot(stagedOnly = false) {
     if (git("ls-files", "-u")) throw Error("Resolve Git conflicts first");
     if (git("ls-files", "-t").match(/^S /m))
       throw Error("Sparse checkouts are unsupported");
     if (git("ls-files", "--stage").match(/^160000 /m))
       throw Error("Submodules are unsupported");
+    if (stagedOnly) {
+      // Keep index flags (including intent-to-add) without letting write-tree
+      // update the user's cache-tree extension.
+      copyFileSync(
+        git("rev-parse", "--git-path", "index"),
+        join(this.dir, "index"),
+      );
+      return this.cmd("write-tree");
+    }
     this.cmd("read-tree", "HEAD");
     this.raw(
       ["update-index", "-z", "--index-info"],
@@ -225,6 +234,10 @@ export class Store {
     run(["update-ref", "--stdin"], commands.join("\n"));
   }
   test(head: string, command: string) {
+    if (this.runCheck(head, command) !== 0)
+      throw Error("Test failed. No branch created.");
+  }
+  runCheck(head: string, command: string, quiet = false) {
     const dir = mkdtempSync(join(tmpdir(), "pickit-"));
     const env = { ...this.env };
     delete env.GIT_INDEX_FILE;
@@ -234,9 +247,12 @@ export class Store {
         cwd: dir,
         shell: true,
         env: { ...process.env, ...env },
-        stdio: "inherit",
+        stdio: quiet ? "ignore" : "inherit",
       });
-      if (r.status !== 0) throw Error("Test failed. No branch created.");
+      if (r.error) throw r.error;
+      if (r.status === null)
+        throw Error("Test interrupted. No result recorded.");
+      return r.status;
     } finally {
       try {
         run(["worktree", "remove", "--force", dir], undefined, env);

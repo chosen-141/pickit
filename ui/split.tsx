@@ -46,7 +46,7 @@ export function draftFor(
       ? [
           {
             branch: "feature/search",
-            ids: [...keys(turns[0]), ...keys(turns[2])],
+            ids: [...keys(turns[0]), ...keys(turns[2]), ...keys(turns[3])],
           },
           { branch: "feature/shortcuts", ids: keys(turns[1]) },
         ]

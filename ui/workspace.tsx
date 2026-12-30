@@ -1,3 +1,4 @@
+import { Archive, CircleDot, GitFork, FileCode } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
   ArrowRight,
@@ -202,44 +203,84 @@ export function SelectionList({
 export function Welcome({
   recording,
   start,
+  capture,
 }: {
   recording: boolean;
   start: () => void;
+  capture: () => void;
 }) {
   return (
-    <div className="welcome">
-      <div className="welcomeIcon">
-        <GitBranch />
+    <div className="firstRun">
+      <div className="branchArt" aria-hidden="true">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 332 100"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+        >
+          <path d="M0 60H332" strokeDasharray="4 6" opacity=".4" />
+          <path d="M25 60H306" opacity=".55" />
+          <path d="M63 60C98 60 93 22 126 22H267" className="branchArc" />
+          <path
+            d="M128 22Q153 22 163 60M200 60Q210 22 236 22"
+            strokeDasharray="4 5"
+            opacity=".4"
+          />
+          {[25, 63, 110, 163, 200, 258, 306].map((x) => (
+            <circle key={x} cx={x} cy="60" r="6" />
+          ))}
+          {[128, 236].map((x) => (
+            <circle className="branchArc" key={x} cx={x} cy="22" r="8" />
+          ))}
+        </svg>
       </div>
       <h1>
         {recording ? "Recording your first turn" : "Keep the edits you want"}
       </h1>
-      <p>A turn is the work your coding assistant does for one prompt.</p>
-      <ol>
-        <li>
-          <strong>Start a turn</strong>
-          <span>Give it a short label before sending your prompt.</span>
-        </li>
-        <li>
-          <strong>Let the assistant finish</strong>
-          <span>
-            Pickit records the difference between the start and end. Make your
-            own changes between turns.
-          </span>
-        </li>
-        <li>
-          <strong>Finish and choose edits</strong>
-          <span>
-            Check the changes you want, then review them on a new branch. Your
-            current files stay here.
-          </span>
-        </li>
-      </ol>
-      {!recording && (
-        <button className="primary" type="button" onClick={start}>
-          Start recording
-          <ArrowRight />
-        </button>
+      {recording ? (
+        <p>
+          Let your assistant finish editing, then choose{" "}
+          <strong>Finish turn</strong>. Pickit records every change during the
+          interval. Keep your own edits between turns.
+        </p>
+      ) : (
+        <>
+          <p>
+            Pick individual edits and turn them into clean Git branches.
+            <br />
+            Your current checkout stays in place.
+          </p>
+          <div className="startingPaths">
+            <div>
+              <CircleDot />
+              <strong>Before your next prompt</strong>
+              <p>
+                Start a turn, let your assistant edit, then finish the turn.
+                Repeat for each prompt.
+              </p>
+              <button className="primary" type="button" onClick={start}>
+                Start recording
+                <ArrowRight />
+              </button>
+            </div>
+            <div>
+              <Archive />
+              <strong>Already have changes?</strong>
+              <p>
+                Bring working files or staged edits into one turn. You can split
+                them by file or block.
+              </p>
+              <button className="outline" type="button" onClick={capture}>
+                Capture existing changes
+              </button>
+            </div>
+          </div>
+          <small>
+            Local to this repository · Unencrypted snapshots · Ignore secrets
+            before recording
+          </small>
+        </>
       )}
     </div>
   );
@@ -248,6 +289,28 @@ export function Guide() {
   return (
     <>
       <div className="helpRows">
+        <div>
+          <GitFork />
+          <div>
+            <strong>Start with the work you have</strong>
+            <p>
+              In an empty session, capture existing edits as one turn. Use New
+              turn before each future prompt. Pickit cannot infer earlier prompt
+              boundaries.
+            </p>
+          </div>
+        </div>
+        <div>
+          <FileCode />
+          <div>
+            <strong>Compare snapshots</strong>
+            <p>
+              Choose two points in the session, inspect the net change and
+              download a copy of an earlier file. Use pickit trace in your
+              terminal to add test results.
+            </p>
+          </div>
+        </div>
         <div>
           <MousePointer2 />
           <div>
@@ -325,6 +388,7 @@ export function Guide() {
           ["F", "Find code in this turn"],
           ["G", "Search changed code across turns"],
           ["B", "Split into several branches"],
+          ["C", "Compare snapshots"],
           ["Ctrl / ⌘ Z", "Undo selection"],
           ["Shift + Ctrl / ⌘ Z", "Redo selection"],
           ["E", "Open extraction"],

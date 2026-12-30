@@ -11,6 +11,8 @@ import { sessions } from "./library.js";
 import { ReplayConflict } from "./replay.js";
 import { findPage, findCli } from "./find.js";
 import { split, splitOptions, SplitConflict } from "./split.js";
+import { snapshotCli, capture, compare, readVersion } from "./snapshots.js";
+import { traceCli } from "./trace.js";
 import { Session } from "./session.js";
 
 const [cmd = "dashboard", ...args] = process.argv.slice(2);
@@ -24,12 +26,18 @@ function main() {
   if (["help", "--help", "-h"].includes(cmd) || args[0] === "--help")
     return console.log(`Pickit · Turn individual AI prompts into separate Git commits
 
-Try it       pickit demo                      Disposable repository
+Try it       pickit demo [--trace]            Disposable repository
 Review       pickit                           Local dashboard
 Record       pickit init
              pickit start "Describe the turn"
              pickit peek | checkpoint | cancel
              pickit run "Label" -- command [args...]
+Existing     pickit capture [--staged] [--apply] [--expect TOKEN]
+Time travel  pickit compare FROM TO [--json]   Points are base, before:N or N
+             pickit copy POINT PATH --output NEW_FILE
+Diagnose     pickit trace --test "npm test" [--from N] [--to N] [--json | --verbose]
+             pickit trace [--json]             Read the saved result
+             pickit trace --clear
 Organize     pickit label 2 "A clearer turn name"
 Search       pickit find TEXT [--path PATH] [--added | --removed] [--case-sensitive] [--json | --ids]
 Inspect      pickit status | history [--json] | diff [turn] [--before] | doctor
@@ -59,13 +67,16 @@ Use --json for machine-readable results and --allow-sensitive only after review.
       return fn(
         new Session(
           dir,
-          ["init", "dashboard", "new", "start", "run"].includes(cmd),
+          ["init", "dashboard", "new", "start", "run", "capture"].includes(cmd),
         ),
       );
     } finally {
       rmdirSync(lock);
     }
   }
+  if (cmd === "trace") return traceCli(locked, args);
+  if (cmd === "demo" && args.includes("--trace"))
+    traceCli(locked, ["--test", "node check.mjs"]);
   if (cmd === "run") {
     const [label, separator, command, ...argv] = args;
     if (separator !== "--" || !command)
@@ -140,6 +151,10 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           action,
           query,
           cursor,
+          source,
+          from,
+          to,
+          path,
           destinations,
           selection,
           branch,
@@ -164,6 +179,14 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           if (revision !== s.revision())
             throw Error("Session changed. Refresh before continuing.");
           switch (action) {
+            case "capture":
+              return capture(s, source, token);
+            case "compare":
+              return compare(s, from, to);
+            case "copy":
+              return {
+                bytes: readVersion(s, from, path, true).toString("base64"),
+              };
             case "find":
               return findPage(s, query, cursor);
             case "split":
@@ -253,6 +276,10 @@ Use --json for machine-readable results and --allow-sensitive only after review.
   }
   locked((s) => {
     switch (cmd) {
+      case "capture":
+      case "copy":
+      case "compare":
+        return snapshotCli(s, cmd, args, cwd);
       case "find":
         return findCli(s, args);
       case "split": {
@@ -372,7 +399,12 @@ Use --json for machine-readable results and --allow-sensitive only after review.
         const data = s.history();
         if (args.includes("--json")) return console.log(JSON.stringify(data));
         for (const t of data.turns) {
-          console.log(t.id, t.start, t.label);
+          console.log(
+            t.id,
+            t.start,
+            t.label,
+            t.capture ? "[capture · " + t.capture + "]" : "",
+          );
           if (t.outside.length)
             console.log(
               "  Outside recording (excluded):",
@@ -448,9 +480,18 @@ try {
 } catch (e) {
   if (
     args.includes("--json") &&
-    ["check", "extract", "commit", "undo", "restore", "find", "split"].includes(
-      cmd,
-    )
+    [
+      "check",
+      "extract",
+      "commit",
+      "undo",
+      "restore",
+      "find",
+      "split",
+      "capture",
+      "compare",
+      "trace",
+    ].includes(cmd)
   )
     console.log(
       JSON.stringify({

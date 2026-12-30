@@ -1,0 +1,440 @@
+.firstRun {
+  max-width: 700px;
+  margin: 5vh auto;
+  text-align: center;
+}
+.firstRun h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  margin: 0;
+}
+.firstRun > p {
+  font-size: 15px;
+  line-height: 1.65;
+  margin: 12px auto 25px;
+  max-width: 500px;
+}
+.branchArt {
+  width: min(295px, 83%);
+  margin: auto;
+  color: var(--border);
+}
+.branchArt circle {
+  fill: var(--surface);
+}
+.branchArc {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.branchArt circle.branchArc {
+  fill: var(--edge);
+}
+.startingPaths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  text-align: left;
+  margin-bottom: 22px;
+}
+.startingPaths > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.startingPaths > div:first-child {
+  background: var(--tint2);
+  border-color: var(--edge);
+}
+.startingPaths > div > svg {
+  width: 23px;
+  height: 23px;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.startingPaths strong {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.startingPaths p {
+  margin: 0 0 12px;
+  line-height: 1.6;
+}
+.startingPaths button {
+  margin-top: auto;
+  min-height: 40px;
+}
+.traceRibbon,
+.traceHead,
+.traceSteps,
+.traceSteps strong,
+.miniTrace,
+.verdict,
+.historySummary,
+.historyBar,
+.historyDownloads,
+.captureChoices,
+.historyEnd,
+.sameTree {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.traceRibbon {
+  width: 100%;
+  color: var(--text);
+  font-size: 13px;
+  border: 1px solid var(--line);
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  background: var(--surface);
+}
+.miniTrace {
+  gap: 4px;
+}
+.miniTrace i {
+  width: 7px;
+  height: 13px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.pass {
+  color: var(--green);
+}
+.fail {
+  color: var(--red);
+}
+.skip {
+  color: var(--muted);
+}
+.verdict {
+  margin-left: auto;
+  text-transform: capitalize;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 550;
+}
+.verdict svg {
+  width: 13px;
+  height: 13px;
+}
+.modal:has(.historyView) {
+  width: min(95vw, 1100px);
+  max-height: 92dvh;
+  scroll-padding-block: 75px;
+}
+.historyView {
+  font-size: 13px;
+}
+.historyTrace {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: var(--surface);
+  margin-bottom: 20px;
+}
+.traceHead {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.traceHead strong {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.traceHead small {
+  margin-left: auto;
+}
+.traceSteps {
+  position: relative;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 15px 2px;
+  gap: 12px;
+}
+.traceSteps button {
+  min-width: 95px;
+  justify-items: start;
+  justify-content: stretch;
+  flex: 1;
+  position: relative;
+  background: var(--bg);
+  display: grid;
+  gap: 4px;
+  min-height: 55px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.traceSteps button + button:before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  width: 13px;
+  border-top: 1px solid var(--border);
+}
+.traceSteps strong {
+  font-size: 13px;
+  gap: 4px;
+  text-transform: capitalize;
+}
+.traceSteps strong svg {
+  height: 15px;
+  width: 15px;
+  stroke-width: 2.4;
+}
+.traceSteps button span {
+  color: var(--muted);
+}
+.traceSteps button.pass {
+  color: var(--green);
+}
+.traceSteps button.fail {
+  color: var(--red);
+}
+.traceSteps button.skip {
+  color: var(--muted);
+}
+.traceSteps button[aria-pressed="true"] {
+  border-color: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+  background: var(--tint);
+}
+.traceSteps button.fail[aria-pressed="true"] {
+  background: var(--minus);
+}
+.comparePair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 18px;
+}
+.comparePair label {
+  margin: 0;
+}
+.comparePair select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.comparePair button {
+  margin-bottom: 2px;
+}
+.historySummary {
+  justify-content: space-between;
+  margin: 16px 0 10px;
+  min-height: 30px;
+}
+.historyGrid {
+  display: grid;
+  grid-template-columns: minmax(202px, 25%) minmax(0, 1fr);
+  gap: 15px;
+  align-items: start;
+}
+.historyPaths {
+  max-height: 48vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 6px;
+  border-radius: 10px;
+}
+.historyPaths button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 10px;
+  font-size: 12px;
+  gap: 6px;
+}
+.historyPaths .search {
+  margin: 3px 3px 10px;
+}
+.historyPaths .stats {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.historyPaths button span:first-of-type {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.historyPaths button[aria-pressed="true"] {
+  border: 1px solid var(--edge);
+}
+.historicalFile {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.historyBar {
+  padding: 8px 12px;
+  min-height: 43px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+}
+.historyBar span {
+  font:
+    600 12px Mono,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.historyBar small {
+  margin: 0 auto 0 5px;
+}
+.historyBar button {
+  min-height: 26px;
+  padding: 3px !important;
+}
+.historyDownloads {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.historyDownloads button {
+  font-size: 12px;
+  min-height: 29px;
+}
+.historyDownloads span,
+.historyEnd button {
+  margin-left: auto;
+}
+.historyDownloads svg {
+  width: 14px;
+}
+.historyEnd,
+.historyView .confirmAction {
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+  align-items: center;
+}
+.historyEnd button {
+  white-space: nowrap;
+}
+.historyView .confirmAction {
+  justify-content: space-between;
+}
+.captureChoices button {
+  border: 1px solid var(--line);
+}
+.captureChoices button:last-child {
+  border: none;
+  margin-left: auto;
+}
+.historyView .confirmAction button {
+  white-space: nowrap;
+}
+.chunkRange {
+  display: block;
+  color: var(--blue);
+  background: var(--info);
+  padding: 5px 12px;
+  overflow-wrap: anywhere;
+}
+.sameTree {
+  background: var(--tint);
+  padding: 15px;
+  color: var(--accent);
+}
+@media (max-width: 1250px) {
+  header .compareLaunch span,
+  header .splitLaunch span {
+    display: none;
+  }
+}
+@media (max-width: 970px) {
+  .historyGrid {
+    grid-template-columns: 1fr;
+  }
+  .historyPaths {
+    max-height: 150px;
+  }
+  .historyPaths button {
+    min-height: 31px;
+    padding: 5px 8px;
+  }
+  .firstRun {
+    margin: 12px auto;
+  }
+  .startingPaths > div {
+    padding: 17px;
+  }
+}
+@media (max-width: 760px) {
+  .firstRun > p {
+    font-size: 14px;
+  }
+  .startingPaths {
+    grid-template-columns: 1fr;
+  }
+  .branchArt {
+    width: 155px;
+  }
+  .miniTrace {
+    display: none;
+  }
+  .traceRibbon {
+    font-size: 12px;
+    gap: 5px;
+    padding: 9px;
+    flex-wrap: wrap;
+  }
+  .traceRibbon > span:first-of-type {
+    max-width: 60%;
+  }
+  .traceHead small {
+    margin-left: 0;
+  }
+  .historyTrace {
+    padding: 12px;
+  }
+  .traceSteps {
+    gap: 8px;
+    padding: 11px 2px;
+  }
+  .traceSteps button {
+    min-width: 84px;
+    padding: 6px;
+  }
+  .comparePair {
+    gap: 3px;
+  }
+  .comparePair select {
+    padding: 8px 4px;
+  }
+  .historyView .confirmAction,
+  .captureChoices,
+  .historySummary,
+  .historyEnd {
+    flex-wrap: wrap;
+  }
+  .captureChoices {
+    gap: 4px;
+  }
+  .captureChoices button {
+    font-size: 12px;
+  }
+  .historyEnd svg,
+  .captureChoices svg {
+    display: none;
+  }
+  .historyView .confirmAction button {
+    margin-left: auto;
+  }
+  .historyDownloads span {
+    width: 100%;
+  }
+  .historyDownloads button {
+    padding: 6px;
+  }
+}

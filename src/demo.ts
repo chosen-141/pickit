@@ -25,6 +25,13 @@ export function demo() {
 }
 `,
   );
+  write(
+    "check.mjs",
+    `import assert from "node:assert/strict"
+import { search } from "./src/search.js"
+assert.deepEqual(search([], null), [])
+`,
+  );
   git("add", ".");
   git("commit", "-qm", "Initial search");
   const s = new Session(setup(), true);

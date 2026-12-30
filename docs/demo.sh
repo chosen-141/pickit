@@ -31,6 +31,10 @@ import assert from 'node:assert/strict'
 assert.deepEqual(search([], ''), [])" > src/search.test.ts
 pickit checkpoint
 pickit history
+pickit compare 1 before:2 | grep -q "Human notes"
+pickit copy 1 src/search.ts --output .git/recovered.ts
+cmp .git/recovered.ts src/search.ts
+pickit trace --test "test -e src/search.ts" | grep -q "All tested snapshots passed"
 test "$(pickit find 'Ctrl+K' --ids)" = '2.1.1'
 pickit save search 1,3
 pickit split feature/search=@search feature/shortcut=2 --onto main --apply

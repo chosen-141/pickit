@@ -1,3 +1,4 @@
+import { validReport, type TraceReport } from "./trace.js";
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { basename } from "node:path";
 import { Store, git } from "./git.js";
@@ -20,10 +21,15 @@ type Marker = {
   label: string;
   start: string;
 };
-type Turn = Marker & { after: string; end: string };
+type Turn = Marker & {
+  capture?: "working" | "staged";
+  after: string;
+  end: string;
+};
 type Backup = { before: string; after: string; date: string; action: string };
 type State = {
   version: 1;
+  trace?: TraceReport;
   saved?: Saved[];
   base: string;
   active?: Marker;
@@ -73,6 +79,7 @@ export class Session extends Store {
         !hash(s.base) ||
         !Array.isArray(s.turns) ||
         !Array.isArray(s.backups) ||
+        (s.trace !== undefined && !validReport(s.trace, s.turns.length)) ||
         (s.saved !== undefined &&
           (!Array.isArray(s.saved) ||
             !s.saved.every(
@@ -84,7 +91,12 @@ export class Session extends Store {
             ))) ||
         (s.active && !marker(s.active)) ||
         !s.turns.every(
-          (t: Turn) => marker(t) && hash(t.after) && typeof t.end === "string",
+          (t: Turn) =>
+            marker(t) &&
+            (t.capture === undefined ||
+              ["working", "staged"].includes(t.capture)) &&
+            hash(t.after) &&
+            typeof t.end === "string",
         ) ||
         !s.backups.every((b: Backup) => hash(b.before) && hash(b.after))
       )

@@ -1,3 +1,5 @@
+import { Compare, Capture, type Trace } from "./history.js";
+import { GitCompare, FlaskConical } from "lucide-react";
 import { Planner, draftFor, type Draft } from "./split.js";
 import { CodeSearch } from "./search.js";
 import { GitFork } from "lucide-react";
@@ -70,17 +72,20 @@ import {
 } from "lucide-react";
 import "./style.css";
 import "./tools.css";
+import "./history.css";
 
 type Hunk = { key: string; text: string; added?: number; removed?: number };
 type FileChange = { title: string; status: string; hunks: Hunk[] };
 export type Turn = {
   outside: string[];
+  capture?: "working" | "staged";
   id: number;
   label: string;
   start: string;
   files: FileChange[];
 };
 type Data = {
+  trace?: Trace;
   branch: string;
   base: string;
   saved?: Saved[];
@@ -183,6 +188,11 @@ function App() {
     [mobileList, list] = useState(false),
     [sidebar, showSide] = useState(true);
   const turn = all[current];
+  const outcomes = new Map(
+    data?.trace?.steps.map((item) => [item.point, item.outcome]),
+  );
+  const firstFail = data?.trace?.steps.find((step) => step.outcome === "fail");
+
   useEffect(() => {
     if (notice || (error && !modal)) {
       list(false);
@@ -421,6 +431,7 @@ function App() {
         e.altKey
       )
         return;
+      if (e.key === "c" && turn) dialog("Compare snapshots");
       if (e.key === "b") planSplit();
       if (e.key === "/" || e.key === "g") {
         if (e.key === "g") {
@@ -659,6 +670,17 @@ function App() {
           <ChevronDown />
         </button>
         <div className="spacer" />
+        {!!all.length && (
+          <button
+            type="button"
+            className="desktop compareLaunch"
+            title="Compare snapshots"
+            onClick={() => dialog("Compare snapshots")}
+          >
+            <GitCompare />
+            <span>Compare</span>
+          </button>
+        )}
         <button
           type="button"
           className="desktop outline splitLaunch"
@@ -882,6 +904,16 @@ function App() {
                               <small>
                                 {noun(t.files.length, "file")}　
                                 {stats(t.files.flatMap((f) => f.hunks))}
+                                {outcomes.has(String(t.id)) && (
+                                  <span
+                                    className={
+                                      "verdict " + outcomes.get(String(t.id))
+                                    }
+                                  >
+                                    <FlaskConical />
+                                    {outcomes.get(String(t.id))}
+                                  </span>
+                                )}
                               </small>
                             </div>
                             {t === turn && expanded ? (
@@ -946,6 +978,11 @@ function App() {
               Browse turns ({all.length})
             </button>
             <div className="spacer" />
+            {!!all.length && (
+              <button type="button" onClick={() => dialog("Compare snapshots")}>
+                Compare
+              </button>
+            )}
             <button type="button" onClick={() => dialog("Shortcuts")}>
               Help
             </button>
@@ -973,6 +1010,36 @@ function App() {
                 }}
               />
             )}
+          {data?.trace && (
+            <button
+              type="button"
+              className="traceRibbon"
+              onClick={() => dialog("Compare snapshots")}
+            >
+              <FlaskConical />
+              <span>
+                {firstFail
+                  ? "First test failure · " +
+                    (firstFail.point === "base"
+                      ? "Base"
+                      : firstFail.point.startsWith("before:")
+                        ? "Before turn " + firstFail.point.slice(7)
+                        : "Turn " + firstFail.point)
+                  : "Test history"}
+                {data.trace.through < all.length
+                  ? " · Newer turns untested"
+                  : ""}
+              </span>
+              <span className="spacer" />
+              <span className="miniTrace">
+                {data.trace.steps.slice(0, 24).map((step) => (
+                  <i key={step.point} className={step.outcome} />
+                ))}
+              </span>
+              Inspect trace
+              <ChevronRight />
+            </button>
+          )}
           {recording && (
             <button
               type="button"
@@ -1068,6 +1135,15 @@ function App() {
                   <Pencil />
                 </button>
               </h1>
+              {turn.capture && (
+                <p className="guide">
+                  Captured from{" "}
+                  {turn.capture === "working"
+                    ? "working files"
+                    : "the staging area"}{" "}
+                  as one snapshot. The original prompts and authors are unknown.
+                </p>
+              )}
               {!!turn.outside.length && (
                 <details className="outside">
                   <summary>
@@ -1230,7 +1306,11 @@ function App() {
               {!turn.files.length && <p>No file changes recorded.</p>}
             </>
           ) : data ? (
-            <Welcome recording={!!recording} start={() => dialog("Start")} />
+            <Welcome
+              recording={!!recording}
+              start={() => dialog("Start")}
+              capture={() => dialog("Capture existing changes")}
+            />
           ) : !error ? (
             <p>Opening your session…</p>
           ) : null}
@@ -1360,7 +1440,46 @@ function App() {
           close={() => dialog("")}
           busy={busy}
         >
-          {modal === "Split branches" && draft && data ? (
+          {modal === "Compare snapshots" && data ? (
+            <Compare
+              revision={data.revision}
+              turns={all}
+              trace={data.trace}
+              current={turn?.id ?? 1}
+              compact={compact}
+              request={api}
+              view={(id) => {
+                dialog("");
+                browse("Timeline");
+                filter(false);
+                search("");
+                go(id);
+              }}
+            />
+          ) : modal === "Capture existing changes" && data ? (
+            <Capture
+              revision={data.revision}
+              request={api}
+              compact={compact}
+              busy={busy}
+              apply={async (source, token) => {
+                wait(true);
+                try {
+                  await api({ action: "capture", revision, source, token });
+                  dialog("");
+                  await refresh(true, true);
+                  browse("Timeline");
+                  filter(false);
+                  search("");
+                  notify(
+                    "Captured as one turn. Select files or blocks to keep.",
+                  );
+                } finally {
+                  wait(false);
+                }
+              }}
+            />
+          ) : modal === "Split branches" && draft && data ? (
             <Planner
               draft={draft}
               details={(id) => api({ action: "details", revision, label: id })}

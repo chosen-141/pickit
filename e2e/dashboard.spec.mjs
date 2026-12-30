@@ -80,7 +80,7 @@ test("review, extract, export, recover, record and switch sessions", async ({
     await button("Include in B only").click();
     await expect(check("Turn 1 on B")).toBeChecked({ indeterminate: true });
     await page.getByLabel("Show turns").selectOption("shared");
-    await expect(page.locator(".matrix tbody tr")).toHaveCount(1);
+    await expect(page.locator(".matrix tbody tr")).toHaveCount(2);
     await page.getByLabel("Show turns").selectOption("all");
     await page.locator(".turnToggle").first().click();
     await expect(check("src/search.test.js in turn 1 on B")).not.toBeChecked();
@@ -209,6 +209,7 @@ test("review, extract, export, recover, record and switch sessions", async ({
     expect(git("diff", "--name-only", "main", "feature/search")).toBe(
       "src/empty.js\nsrc/search.js\nsrc/search.test.js",
     );
+    expect(git("show", "feature/search:src/search.js")).toContain("query ??");
     expect(git("log", "--format=%s", "main..feature/search")).toBe(
       "Improve search",
     );

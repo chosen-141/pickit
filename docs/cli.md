@@ -20,6 +20,55 @@ Run `pickit` for the dashboard, `pickit demo` for a temporary repository or `pic
 
 Run a single writer. Avoid combining hooks and the run wrapper. If a child commits or leaves a merge conflict, inspect status and resolve the issue before closing the marker. If necessary, cancel it and begin a new session. Do not reset Git to recover a recording.
 
+## Capture existing work
+
+Choose **Capture existing changes** in an empty session. If you have already recorded turns, use `pickit new cleanup` first. The session base must still match HEAD. Stop other writers and review ignored files and secrets before previewing. A preview writes unencrypted local snapshot objects.
+
+| Command | Included |
+| --- | --- |
+| `pickit capture` | Preview current files against HEAD, including tracked changes, deletions and nonignored new files. A staged version superseded on disk is absent. |
+| `pickit capture --staged` | Preview the index against HEAD. Later working edits and files only marked with `git add -N` stay out. |
+| `pickit capture --staged --apply --expect TOKEN` | Require the staged preview’s token and save one turn. Omit `--staged` for a working preview. |
+
+Add `--json` for paths, diff blocks, statistics and the preview token. The dashboard always checks the token. On the CLI, `--apply` alone takes a fresh snapshot. Your checkout and staging area remain in place. The capture records a single change without prompt attribution. Select individual blocks from it with the usual review tools.
+
+## Compare snapshots and recover files
+
+Open **Compare** or press **C**. Choose both endpoints, reverse the direction with the arrow button and pick a file to inspect. **Save a copy** downloads the selected file from either side, up to 16 MiB. This leaves checked blocks alone.
+
+| Point | Meaning |
+| --- | --- |
+| `base` | Session’s starting commit |
+| `before:3` | Files at the start of turn 3, including edits between turns 2 and 3 |
+| `3` | Files when turn 3 ended |
+
+```sh
+pickit compare before:3 3        # only turn 3
+pickit compare 2 before:3        # changes outside the recording
+pickit compare base 3 --json     # all net changes, including personal edits
+pickit copy before:3 src/search.js --output ../search-backup.js
+```
+
+Plain compare emits a Git patch. JSON returns a summary and per-file blocks for review. A comparison can include personal changes or hide changes that later canceled each other. Use extraction for a specific set of turns. Copy reads a regular file by its exact repository-relative path. It saves the original Git blob bytes, including binary content, to a new path relative to the invocation directory. It refuses symlinks as sources and never replaces an existing destination.
+
+## Trace a test
+
+```sh
+pickit demo --trace
+# In another terminal, change to the printed demo directory.
+pickit trace                      # last result with a suggested comparison
+pickit trace --test "node check.mjs" --from 2 --to 4 --verbose
+pickit trace --json               # read the latest report without rerunning
+pickit trace --clear
+```
+
+Use a deterministic shell command that can run in a clean checkout. Each distinct consecutive snapshot gets a fresh detached worktree at the repository root. The original working directory’s ignored dependencies and environment files are absent. For projects that require setup, use a trusted wrapper that prepares dependencies and runs the test. Commands share your permissions and repository metadata. Inspect scripts and all versions of the code first.
+
+- The default range starts at the session base. A range starting later begins just before that turn. Each recorded turn runs in order through the inclusive end. If a file changed between turns, the next before-snapshot gets a separate result. Consecutive identical trees reuse the previous outcome.
+- Exit 0 passes, 125 skips, and 126, 127 or 9009 abort the trace as setup errors. Other normal nonzero exits count as failures. The first observed failure can be a setup problem. Use `--verbose` to inspect command output. A skip leaves a gap in the evidence.
+- A completed trace exits 0 even when a test failed. Use `--json` and inspect `steps[].outcome` for automation. Choose either `--verbose` or `--json`. Use `pickit check SELECTION --test COMMAND` to require one reconstructed selection to pass.
+- The latest completed report stores the timestamp, range, snapshot IDs, outcomes, exit codes and reuse flags. Commands and output stay out of the report. If you add turns, run the trace again. **Inspect trace** opens a comparison at the first observed failure when there is a preceding result.
+
 ## Organize work
 
 Use `pickit sessions`, `pickit new search-v2` and `pickit use default`. Names use up to 48 lowercase letters, digits, hyphens or underscores and start with a letter or digit. A session records a base commit. Switching sessions changes the active timeline for this worktree. It never switches Git branches or restores files. Finish an open turn first.

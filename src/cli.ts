@@ -13,6 +13,7 @@ import { findPage, findCli } from "./find.js";
 import { split, splitOptions, SplitConflict } from "./split.js";
 import { snapshotCli, capture, compare, readVersion } from "./snapshots.js";
 import { traceCli } from "./trace.js";
+import { hooks } from "./hooks.js";
 import { Session } from "./session.js";
 
 const [cmd = "dashboard", ...args] = process.argv.slice(2);
@@ -48,6 +49,8 @@ Extract      pickit extract 1,3-5 --branch topic [--onto main] [--squash "Subjec
 Split        pickit split feature/search=1,3 feature/keys=2 [--onto main] [--test "npm test"] [--apply]
 Export       pickit export 1.2,3.1.2 --output changes.patch
 Recover      pickit undo 2 | restore BACKUP_NUMBER
+Automate     pickit hooks install|status|remove claude|codex
+Interrupted  pickit recover [--apply --expect TOKEN]
 Integrate    pickit hook [--include-prompt] < event.json
 
 Select a turn, turn.file, turn.file.hunk or inclusive range.
@@ -58,16 +61,25 @@ Use --json for machine-readable results and --allow-sensitive only after review.
   const dir = setup();
   function locked<T>(fn: (s: Session) => T) {
     const lock = join(dir, "lock");
-    try {
-      mkdirSync(lock);
-    } catch {
-      throw Error("Pickit is busy. Check " + lock);
+    const until = Date.now() + (cmd === "hook" ? 3000 : 0);
+    for (;;) {
+      try {
+        mkdirSync(lock);
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        if (Date.now() >= until) throw Error("Pickit is busy. Check " + lock);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 75);
+      }
     }
     try {
       return fn(
         new Session(
           dir,
-          ["init", "dashboard", "new", "start", "run", "capture"].includes(cmd),
+          (cmd === "hooks" && args[0] === "install") ||
+            ["init", "dashboard", "new", "start", "run", "capture"].includes(
+              cmd,
+            ),
         ),
       );
     } finally {
@@ -99,6 +111,7 @@ Use --json for machine-readable results and --allow-sensitive only after review.
   if (cmd === "dashboard" || cmd === "demo") {
     locked(() => {});
     const cache = new Map<string, ReturnType<Session["summary"]>>();
+    const gaps = new Map<string, string[]>();
     const secret = randomBytes(32).toString("hex");
     let host = "";
     const server = createServer(async (req, res) => {
@@ -175,7 +188,7 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           if (action === "history")
             return revision === s.revision()
               ? { unchanged: true }
-              : { ...s.history(cache), demo: cmd === "demo" };
+              : { ...s.history(cache, gaps), demo: cmd === "demo" };
           if (revision !== s.revision())
             throw Error("Session changed. Refresh before continuing.");
           switch (action) {
@@ -310,10 +323,47 @@ Use --json for machine-readable results and --allow-sensitive only after review.
                 result.token,
         );
       }
+      case "hooks":
+        return hooks(dir, args);
+      case "recover": {
+        const review = s.recovery();
+        if (!args.length) {
+          console.log(review.diff || "No changes.");
+          return console.log(
+            "Stop all writers. To save this entire interval, including any personal edits, run pickit recover --apply --expect " +
+              review.token +
+              ". To discard only the marker, run pickit cancel.",
+          );
+        }
+        if (
+          args.length !== 3 ||
+          args[0] !== "--apply" ||
+          args[1] !== "--expect" ||
+          args[2] !== review.token
+        )
+          throw Error("Preview changed or missing. Run pickit recover again.");
+        s.checkpoint(review.after);
+        return console.log(
+          "Recovered turn",
+          s.state.turns.length,
+          "· Files unchanged.",
+        );
+      }
       case "hook":
+        if (
+          args.length &&
+          !(args.length === 1 && args[0] === "--include-prompt") &&
+          !(
+            args.length === 2 &&
+            args[0] === "--managed" &&
+            ["codex", "claude"].includes(args[1])
+          )
+        )
+          throw Error("Invalid hook options");
         return s.hook(
           JSON.parse(readFileSync(0, "utf8")),
           args.includes("--include-prompt"),
+          args[1],
         );
       case "peek":
         return process.stdout.write(s.inspect());
@@ -355,6 +405,7 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           head: git("rev-parse", "HEAD"),
           turns: s.state.turns.length,
           backups: s.state.backups.length,
+          blocked: !!s.state.active?.blocked,
           recording: s.state.active?.label || null,
         };
         return console.log(
@@ -364,7 +415,11 @@ Use --json for machine-readable results and --allow-sensitive only after review.
                 info.session,
                 info.turns + " turns",
                 info.backups + " backups",
-                info.recording ? "Recording: " + info.recording : "Idle",
+                info.blocked
+                  ? "Overlapping turns. Run pickit recover"
+                  : info.recording
+                    ? "Recording: " + info.recording
+                    : "Idle",
                 info.base === info.head
                   ? ""
                   : "HEAD changed. Use pickit new <name>.",

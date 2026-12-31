@@ -696,3 +696,15 @@ test("split refuses an existing branch prefix and a target that moves after test
   );
   assert.equal(git("branch", "--list", "topic/*"), "");
 });
+
+test("a staged removal followed by an ignored replacement stays private", (t) => {
+  const { s } = repo(t);
+  s.start("Remove tracked file");
+  git("rm", "--cached", "old");
+  write(".gitignore", "secret\nold\n");
+  write("old", "private replacement");
+  s.checkpoint();
+  assert.doesNotMatch(JSON.stringify(s.history()), /private replacement/);
+  assert.equal(read("old"), "private replacement");
+  assert.equal(git("ls-files", "old"), "");
+});

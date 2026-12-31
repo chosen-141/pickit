@@ -12,6 +12,18 @@ Pickit records the delta inside an interval. Use one writer per worktree. A huma
 
 ## Experimental hook setup
 
+### Managed setup in 0.7.0
+
+Start with a trusted project with a commit and a persistent `pickit` executable on the assistant’s PATH. Run `pickit hooks install claude` for `.claude/settings.local.json` or `pickit hooks install codex` for `.codex/hooks.json`. No separate init is needed. Installation merges command groups into strict JSON and reformats it. Existing settings are backed up under the worktree Git directory in `pickit/`. Backups may contain secrets. Avoid concurrent settings edits. Check Git status and keep private configuration out of commits.
+
+Restart your assistant, review its trust prompts and check the hooks in its settings. Use `pickit hooks status codex` (or `claude`) to count configured handlers. This cannot verify trust, PATH or event delivery. Make a small edit through the assistant. Run `pickit history` and `pickit diff 1` in a fresh session. Empty intervals are skipped. Use `pickit hooks remove codex` or `pickit hooks remove claude` to remove unchanged managed groups. Review manually edited handlers separately. Restart again.
+
+### Interrupted turns
+
+Stop all writers. Run `pickit status` and `pickit recover`. Inspect the **whole** diff before using the printed confirmation command. It rejects a changed preview. Recovery keeps the edits as one combined interval and cannot infer authorship. To discard just the marker use `pickit cancel`. Neither operation rewrites your files. If HEAD changed, avoid resetting your work. Cancel and use `pickit new NAME` at the new base. An unmatched Stop cannot reconstruct a missing start.
+
+### Custom integration
+
 After init, add these command handlers to the installed assistant's supported hook configuration, merging existing settings. Use an absolute executable path and a project-specific configuration. This example assumes the linked CLI is on the hook PATH. Check the upstream documentation for settings location, trust and enablement. Run in a disposable repository first. Live assistant versions have not been certified.
 
 ```json

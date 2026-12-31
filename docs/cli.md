@@ -10,6 +10,8 @@ Run `pickit` for the dashboard, `pickit demo` for a temporary repository or `pic
 | `pickit start "label"` | Capture the visible working tree immediately before a turn. |
 | `pickit peek` | Show the open turn’s diff without closing it. In the dashboard click the recording label to inspect, refresh or cancel. |
 | `pickit checkpoint` | Save its result. An empty turn is visible but has no selectable hunks. |
+| `pickit hooks install claude` | Initialize and merge project hooks. Substitute `codex` or replace `install` with `status` or `remove`. See [compatibility](compatibility.md). |
+| `pickit recover` | Review an open or blocked interval. Stop editing and use the printed `--apply --expect TOKEN` command to save one combined turn. |
 | `pickit cancel` | Clear the open marker, leaving files untouched. |
 | `pickit run "label" -- executable arg` | Run a foreground command in your current directory without a shell. Checkpoint even after failure, returning the child exit status for normal exits. |
 | `pickit status --json` | Report the session, base, HEAD, turn count, backup count and open marker. |

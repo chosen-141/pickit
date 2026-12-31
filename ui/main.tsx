@@ -96,7 +96,7 @@ type Data = {
   revision: string;
   demo: boolean;
   repo: string;
-  active?: Turn;
+  active?: Turn & { blocked?: boolean };
   turns: Turn[];
   backups: { action: string; date: string }[];
 };
@@ -739,10 +739,13 @@ function App() {
             type="button"
             className="record"
             disabled={busy}
-            onClick={() => submit("checkpoint")}
+            onClick={() => {
+              if (recording.blocked) dialog("Recording");
+              void submit(recording.blocked ? "peek" : "checkpoint");
+            }}
           >
             <Square />
-            Finish turn
+            {recording.blocked ? "Review overlap" : "Finish turn"}
           </button>
         ) : (
           <button
@@ -1644,6 +1647,14 @@ function App() {
           ) : modal === "Recording" ? (
             <>
               <p>{recording?.label} · Changes so far</p>
+              {recording?.blocked && (
+                <p role="alert">
+                  Overlapping prompts. Stop all writers and run{" "}
+                  <code>pickit recover</code> in the terminal to review and save
+                  the combined edits. Cancel recording to keep only the working
+                  files.
+                </p>
+              )}
               {peek ? (
                 <Patch text={peek} />
               ) : (

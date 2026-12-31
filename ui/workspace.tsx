@@ -276,6 +276,17 @@ export function Welcome({
               </button>
             </div>
           </div>
+          <details>
+            <summary>Record automatically with Claude Code or Codex</summary>
+            <p>
+              With Pickit on your PATH, run{" "}
+              <code>pickit hooks install claude</code> or{" "}
+              <code>pickit hooks install codex</code> in this repository. Review
+              the project settings, restart your assistant and approve the
+              hooks. Check the timeline after one edit. These integrations are
+              experimental.
+            </p>
+          </details>
           <small>
             Local to this repository · Unencrypted snapshots · Ignore secrets
             before recording

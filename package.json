@@ -1,6 +1,6 @@
 {
   "name": "@chosen-141/pickit",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "license": "MIT",
   "description": "Turn individual AI prompts into separate Git commits and keep only the changes you want.",
@@ -23,16 +23,18 @@
   "files": [
     "dist",
     "docs",
-    "assets",
+    "assets/pickit.svg",
     "SECURITY.md",
     "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc && vite build ui --outDir ../dist/web --emptyOutDir",
-    "lint": "biome lint src ui tests e2e --diagnostic-level=error && tsc --noEmit && tsc -p ui",
+    "lint": "biome lint src ui tests e2e site/demo.js --diagnostic-level=error && tsc --noEmit && tsc -p ui",
     "test": "node --test tests/*.test.mjs",
     "prepack": "npm run build",
-    "test:browser": "playwright test e2e --reporter=line"
+    "test:browser": "npm run build:site && playwright test e2e --reporter=line",
+    "build:site": "vite build site --base=./ --outDir ../site-dist --emptyOutDir",
+    "postbuild:site": "node -e \"for (const font of ['Inter','JetBrains-Mono']) require('node:fs').copyFileSync('docs/'+font+'-LICENSE.txt','site-dist/'+font+'-LICENSE.txt')\""
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
@@ -49,5 +51,12 @@
     "react-dom": "^19.3.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/chosen-141/pickit",
+  "bugs": {
+    "url": "https://github.com/chosen-141/pickit/issues"
   }
 }

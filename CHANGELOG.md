@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 · Record prompts and recover interrupted work
+
+- Run `pickit hooks install claude` or `pickit hooks install codex` to configure experimental project hooks. Review and approve them in your assistant. Unchanged turns are skipped.
+- Preview an interrupted or overlapping interval with `pickit recover`. Save the reviewed changes together or cancel the marker without changing files.
+- Keep ignored replacements of staged deletions out of snapshots. Warn before extracting assistant settings.
+- Reuse dashboard path summaries and avoid redundant Git index scans. Exclude demo media from the install archive.
+
 ## 0.6.0 · Find a regression and recover the file that worked
 
 Install the attached archive with `npm install -g ./chosen-141-pickit-0.6.0.tgz` and run `pickit demo --trace` with Node.js 22.13+ and Git. Open **Inspect trace** to see a test fail on turn 1 and pass again on turn 4. **Try two branches** puts the fix on the search branch.

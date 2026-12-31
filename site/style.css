@@ -1,0 +1,288 @@
+@font-face {
+  font-family: Inter;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Mono;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  padding: 0 24px;
+  max-width: 1080px;
+  color: #122a24;
+  background: #f8faf7;
+  font:
+    16px/1.55 Inter,
+    sans-serif;
+}
+header,
+nav,
+footer,
+.brand,
+.bar,
+.terminal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+header,
+footer {
+  padding: 25px 0;
+  font-size: 15px;
+  font-weight: 550;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover,
+summary:hover {
+  text-decoration: underline;
+}
+.brand {
+  font-size: 24px;
+  letter-spacing: -1px;
+  font-weight: 750;
+  gap: 9px;
+}
+.git {
+  border: 1px solid #bdcbc4;
+  padding: 8px 16px;
+  border-radius: 30px;
+}
+.intro {
+  text-align: center;
+  margin: 54px auto 38px;
+}
+h1 {
+  font-size: clamp(38px, 5.6vw, 76px);
+  line-height: 1.06;
+  letter-spacing: -0.064em;
+  margin: 0;
+  font-weight: 710;
+}
+em {
+  font-style: normal;
+  color: #087456;
+}
+p {
+  color: #475d56;
+}
+.intro p {
+  max-width: 610px;
+  margin: 22px auto 0;
+  font-size: clamp(17px, 2vw, 20px);
+  letter-spacing: -0.02em;
+}
+.demo,
+.terminal {
+  background: #10231f;
+  color: white;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.demo {
+  box-shadow: 0 24px 45px -26px #103e3359;
+}
+.bar,
+.terminal {
+  padding: 16px 30px;
+  font-size: 14px;
+}
+.bar span,
+code,
+.result h2,
+svg {
+  font:
+    14px/1.65 Mono,
+    monospace;
+}
+.bar span,
+svg {
+  color: #bccdc6;
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: #79edbe;
+  border-radius: 100%;
+  margin-right: 6px;
+}
+form,
+.steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+form {
+  border-block: 1px solid #364740;
+}
+.turns,
+.result {
+  padding: 25px 30px;
+}
+h2 {
+  margin: 0;
+  letter-spacing: -0.04em;
+}
+form h2 {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  margin-bottom: 12px;
+}
+label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  cursor: pointer;
+  color: #becfc9;
+}
+label:has(:checked) {
+  color: white;
+}
+input {
+  width: 19px;
+  height: 19px;
+  accent-color: #79edbe;
+  cursor: pointer;
+  flex: none;
+  margin: 0;
+}
+.result {
+  background:
+    radial-gradient(#ffffff12 1px, transparent 1px) 0 0/16px 16px,
+    #162e28;
+}
+.result h2,
+.bottom code {
+  color: #86efc5;
+}
+.result p {
+  margin: 0;
+  color: #d1e5dd;
+  font-size: 15px;
+}
+svg {
+  width: 100%;
+  fill: currentColor;
+}
+#nodes circle {
+  fill: #79edbe;
+}
+#nodes text {
+  fill: #10231f;
+  text-anchor: middle;
+  font-weight: 700;
+}
+button {
+  border: 0;
+  border-radius: 9px;
+  background: #79edbe;
+  color: #10231f;
+  padding: 10px 15px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  flex: none;
+}
+button:hover {
+  background: #b4ffde;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+code {
+  overflow-wrap: anywhere;
+}
+.hint {
+  text-align: center;
+  font-size: 14px;
+  margin: 22px auto;
+}
+#install {
+  max-width: 800px;
+  margin: 72px auto;
+}
+#install h2 {
+  font-size: clamp(28px, 4vw, 42px);
+}
+.terminal {
+  padding: 20px;
+  border-radius: 12px;
+  margin: 22px 0;
+}
+summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: #08664b;
+}
+.steps {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 40px;
+  padding: 42px 0;
+  border-block: 1px solid #c9dad3;
+}
+@media (max-width: 740px) {
+  body {
+    padding: 0 16px;
+  }
+  header,
+  nav,
+  .bar {
+    gap: 12px;
+    font-size: 14px;
+  }
+  .brand {
+    font-size: 20px;
+    gap: 5px;
+  }
+  .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .git {
+    padding: 6px 9px;
+  }
+  .intro {
+    margin: 28px auto;
+  }
+  form,
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .turns,
+  .result,
+  .bar {
+    padding: 16px;
+  }
+  .bottom,
+  .terminal {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .bar span,
+  code {
+    font-size: 12px;
+  }
+  label {
+    font-size: 14px;
+  }
+  #install {
+    margin: 42px auto;
+  }
+}

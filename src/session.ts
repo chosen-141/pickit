@@ -157,34 +157,48 @@ export class Session extends Store {
       prompt?: string;
     },
     includePrompt = false,
+    provider?: string,
   ) {
     if (
+      !event ||
       event.agent_id ||
+      (event.turn_id !== undefined && typeof event.turn_id !== "string") ||
       typeof event.session_id !== "string" ||
       !event.session_id ||
       !["UserPromptSubmit", "Stop"].includes(event.hook_event_name || "")
     )
       throw Error("Unsupported hook payload");
     const id = createHash("sha256")
-      .update(JSON.stringify([event.session_id, event.turn_id]))
+      .update(
+        JSON.stringify(
+          provider
+            ? [provider, event.session_id, event.turn_id]
+            : [event.session_id, event.turn_id],
+        ),
+      )
       .digest("hex");
     const active = this.state.active;
     if (event.hook_event_name === "UserPromptSubmit") {
       if (active) {
         active.blocked = true;
         this.save();
-        throw Error("Overlapping turns. Use cancel to discard the marker.");
+        throw Error(
+          "Overlapping turns. Stop editing and run pickit recover or pickit cancel.",
+        );
       }
       this.start(
-        includePrompt && event.prompt?.trim()
+        includePrompt && typeof event.prompt === "string" && event.prompt.trim()
           ? event.prompt
+              .replace(/\p{Cc}/gu, " ")
+              .trim()
+              .slice(0, 240) || "Agent turn"
           : "Agent turn " + (this.state.turns.length + 1),
         id,
       );
     } else {
       if (!active?.hook || active.hook !== id)
         throw Error("Unmatched Stop event");
-      this.checkpoint();
+      this.checkpoint(undefined, !!provider);
     }
   }
   start(label: string, hook?: string) {
@@ -197,18 +211,47 @@ export class Session extends Store {
     this.state.active = { hook, before: this.snapshot(), label, start: now() };
     this.save();
   }
-  checkpoint() {
+  recovery() {
     const active = this.state.active;
-    if (active?.blocked) throw Error("Ambiguous turn. Use cancel.");
+    if (!active) throw Error("No open turn to recover.");
+    if (this.state.base !== git("rev-parse", "HEAD"))
+      throw Error(
+        "HEAD changed during recording. Return to the original base or cancel the marker.",
+      );
+    const after = this.snapshot();
+    const token = createHash("sha256")
+      .update(JSON.stringify([this.revision(), after]))
+      .digest("hex");
+    return { token, after, diff: this.diff(active.before, after).toString() };
+  }
+  checkpoint(recovered?: string, skipEmpty = false) {
+    const active = this.state.active;
+    if (active?.blocked && !recovered)
+      throw Error("Ambiguous turn. Run pickit recover or pickit cancel.");
     if (!active) throw Error("No open turn. Use start before editing.");
     if (this.state.base !== git("rev-parse", "HEAD"))
       throw Error("HEAD changed during recording");
-    this.state.turns.push({ ...active, after: this.snapshot(), end: now() });
+    const after = recovered ?? this.snapshot();
+    if (!skipEmpty || active.before !== after)
+      this.state.turns.push({
+        ...active,
+        ...(recovered
+          ? {
+              label: "Recovered interval " + (this.state.turns.length + 1),
+              blocked: false,
+              hook: undefined,
+            }
+          : {}),
+        after,
+        end: now(),
+      });
     delete this.state.active;
     this.save();
   }
   changes(t: Turn, i: number) {
-    return files(this.diff(t.before, t.after), i + 1);
+    return t.before === t.after
+      ? []
+      : files(this.diff(t.before, t.after), i + 1);
   }
   outside(i: number) {
     const turn = this.state.turns[i];
@@ -279,7 +322,32 @@ export class Session extends Store {
     cache.set(id, summary);
     return summary;
   }
-  history(cache?: Map<string, ReturnType<Session["summary"]>>) {
+  history(
+    cache?: Map<string, ReturnType<Session["summary"]>>,
+    gaps?: Map<string, string[]>,
+  ) {
+    const outsidePaths = (i: number) => {
+      const [a, b] = this.outside(i);
+      if (a === b) return [];
+      const key = a + ":" + b;
+      const cached = gaps?.get(key);
+      if (cached) return cached;
+      const names = this.cmd(
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        a,
+        b,
+      )
+        .split("\0")
+        .filter(Boolean);
+      if (gaps && gaps.size >= 512) gaps.delete(gaps.keys().next().value!);
+      gaps?.set(key, names);
+      return names;
+    };
     return {
       ...this.state,
       repo: basename(process.cwd()),
@@ -298,20 +366,7 @@ export class Session extends Store {
       turns: this.state.turns.map((t, i) => ({
         ...t,
         id: i + 1,
-        outside:
-          i > 0 && this.state.turns[i - 1].after === t.before
-            ? []
-            : this.cmd(
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-renames",
-                "--name-only",
-                "-z",
-                ...this.outside(i),
-              )
-                .split("\0")
-                .filter(Boolean),
+        outside: outsidePaths(i),
         files: cache ? this.cachedSummary(cache, i) : this.details(i),
       })),
     };
@@ -416,7 +471,7 @@ export class Session extends Store {
         steps
           .flatMap((s) => s.paths)
           .filter((p) =>
-            /(^|\/)(\.env(\..*)?|\.npmrc|credentials(\.json)?|id_(rsa|ed25519)|[^/]+\.(pem|key|p12))$/i.test(
+            /(^|\/)(\.env(\..*)?|\.npmrc|\.claude\/settings\.local\.json|\.codex\/hooks\.json|credentials(\.json)?|id_(rsa|ed25519)|[^/]+\.(pem|key|p12))$/i.test(
               p,
             ),
           ),

@@ -78,10 +78,13 @@ export class Store {
     return this.raw(args).toString().trimEnd();
   }
   snapshot(stagedOnly = false) {
-    if (git("ls-files", "-u")) throw Error("Resolve Git conflicts first");
+    const entries = run(["ls-files", "--stage", "-z"]);
+    const index = entries.toString("latin1");
+    if (/(?:^|\0)\d+ [a-f0-9]+ [123]\t/.test(index))
+      throw Error("Resolve Git conflicts first");
     if (git("ls-files", "-t").match(/^S /m))
       throw Error("Sparse checkouts are unsupported");
-    if (git("ls-files", "--stage").match(/^160000 /m))
+    if (/(?:^|\0)160000 /.test(index))
       throw Error("Submodules are unsupported");
     if (stagedOnly) {
       // Keep index flags (including intent-to-add) without letting write-tree
@@ -92,11 +95,8 @@ export class Store {
       );
       return this.cmd("write-tree");
     }
-    this.cmd("read-tree", "HEAD");
-    this.raw(
-      ["update-index", "-z", "--index-info"],
-      run(["ls-files", "--stage", "-z"]),
-    );
+    this.cmd("read-tree", "--empty");
+    this.raw(["update-index", "-z", "--index-info"], entries);
     this.cmd("add", "-A", "--", ".");
     if (this.cmd("ls-files", "--stage").match(/^160000 /m))
       throw Error(

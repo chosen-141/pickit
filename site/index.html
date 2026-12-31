@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pickit — Turn AI prompts into Git commits</title>
+    <meta
+      name="description"
+      content="Review recorded AI edits, pick individual changes and extract separate local Git branches. Try a four-turn session in your browser."
+    />
+    <link rel="icon" href="../assets/pickit.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#"
+        ><img
+          width="34"
+          height="34"
+          src="../assets/pickit.svg"
+          alt=""
+        />Pickit</a
+      >
+      <nav>
+        <a href="#install">Install</a
+        ><a href="https://github.com/chosen-141/pickit/blob/main/docs/cli.md"
+          >Docs</a
+        ><a class="git" href="https://github.com/chosen-141/pickit">GitHub</a>
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>One AI session.<br /><em>Only the commits you want.</em></h1>
+        <p>
+          Pick the prompts, files or blocks that belong together. Pickit replays
+          them on a new Git branch and leaves your checkout alone.
+        </p>
+      </section>
+      <section class="demo" aria-label="Interactive example">
+        <div class="bar">
+          <strong><span class="dot"></span> Interactive example</strong
+          ><span>atlas / main</span>
+        </div>
+        <form>
+          <div class="turns">
+            <h2>Pick your turns</h2>
+            <label
+              ><input type="checkbox" checked value="1" />Make search case
+              insensitive</label
+            >
+            <label
+              ><input type="checkbox" value="2" />Add a keyboard shortcut</label
+            >
+            <label
+              ><input type="checkbox" checked value="3" />Show a helpful empty
+              state</label
+            >
+            <label
+              ><input type="checkbox" checked value="4" />Support missing
+              queries</label
+            >
+          </div>
+          <div class="result" aria-live="polite">
+            <h2>feature/search</h2>
+            <svg viewBox="0 0 400 126" aria-hidden="true">
+              <path d="M20 100H380" stroke="#73867e" stroke-dasharray="4 6" />
+              <path
+                id="fork"
+                d="M20 100C93 100 45 34 119 34H380"
+                stroke="#79edbe"
+                stroke-width="2"
+                fill="none"
+              />
+              <circle cx="20" cy="100" r="6" fill="#bdccc7" />
+              <text x="32" y="121">main</text>
+              <g id="nodes"></g>
+            </svg>
+            <p id="summary"></p>
+          </div>
+        </form>
+        <div class="bar bottom">
+          <code id="preview"></code
+          ><button type="button" data-copy="preview">Copy preview</button>
+        </div>
+      </section>
+      <p class="hint">
+        This example runs in your browser. The CLI checks the actual patches in
+        Git.
+      </p>
+      <section id="install">
+        <h2>Try it in a temporary repo</h2>
+        <p>
+          Use Node.js 22.13+, npm and Git. This runs the GitHub release without
+          a global install.
+        </p>
+        <div class="terminal">
+          <code id="command"
+            >npx --yes
+            https://github.com/chosen-141/pickit/releases/download/v0.6.0/chosen-141-pickit-0.6.0.tgz
+            demo --trace</code
+          ><button type="button" data-copy="command">Copy demo</button>
+        </div>
+        <p>
+          Open the private URL in your terminal. Choose <b>Inspect trace</b> to
+          find the failing turn, or <b>Try two branches</b> to separate the
+          shortcut from search.
+        </p>
+        <details>
+          <summary>Install the CLI for your own project</summary>
+          <div class="terminal">
+            <code id="global"
+              >npm install -g
+              https://github.com/chosen-141/pickit/releases/download/v0.6.0/chosen-141-pickit-0.6.0.tgz</code
+            ><button type="button" data-copy="global">Copy install</button>
+          </div>
+          <p>
+            Run <code>pickit</code> in a trusted repository with a commit.
+            Ignore secrets first. Snapshots are local and unencrypted.
+          </p>
+        </details>
+      </section>
+      <section class="steps" aria-label="Workflow">
+        <article>
+          <h2>Record</h2>
+          <p>
+            Start a turn before sending a prompt. Finish when edits stop. Keep
+            personal edits between turns.
+          </p>
+        </article>
+        <article>
+          <h2>Review</h2>
+          <p>
+            Search added or removed lines. Compare snapshots or run a test
+            against each turn to find a regression.
+          </p>
+        </article>
+        <article>
+          <h2>Extract</h2>
+          <p>
+            Preview the final diff. Create a branch per feature with separate
+            commits, or squash each feature into one.
+          </p>
+        </article>
+      </section>
+    </main>
+    <footer>
+      <a href="https://github.com/chosen-141/pickit">Pickit on GitHub</a
+      ><a href="https://github.com/chosen-141/pickit/blob/main/LICENSE"
+        >MIT license</a
+      >
+    </footer>
+    <script type="module" src="./demo.js"></script>
+  </body>
+</html>

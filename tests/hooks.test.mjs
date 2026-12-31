@@ -74,13 +74,18 @@ for (const [agent, path] of [
           code,
         );
       event("UserPromptSubmit");
-      event("Stop");
+      assert.deepEqual(JSON.parse(event("Stop")), {});
       write("notes", "staged");
       git("add", "notes");
       write("notes", "personal");
       event("UserPromptSubmit");
+      run(["hook", "--managed", agent], {
+        hook_event_name: "UserPromptSubmit",
+        agent_id: "child",
+        session_id: "other",
+      });
       write("work", "change");
-      event("Stop");
+      assert.deepEqual(JSON.parse(event("Stop")), {});
       const history = run(["history", "--json"]);
       assert.doesNotMatch(history, /secret prompt/);
       assert.deepEqual(
@@ -100,12 +105,15 @@ test("invalid settings survive installation unchanged", (t) => {
   const { cwd, run, write, read } = fixture(t);
   mkdirSync(join(cwd, ".codex"));
   for (const content of [
-    "{",
+    "private-settings",
     '{"hooks":{"Stop":null}}',
     '{"hooks":{"Stop":[{"hooks":[{"command":"pickit hook"}]}]}}',
   ]) {
     write(".codex/hooks.json", content);
-    run(["hooks", "install", "codex"], undefined, 1);
+    assert.doesNotMatch(
+      run(["hooks", "install", "codex"], undefined, 1),
+      /private-settings/,
+    );
     assert.equal(read(".codex/hooks.json"), content);
   }
 });

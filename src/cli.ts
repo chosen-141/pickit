@@ -86,6 +86,32 @@ Use --json for machine-readable results and --allow-sensitive only after review.
       rmdirSync(lock);
     }
   }
+  if (cmd === "hook") {
+    if (
+      args.length &&
+      !(args.length === 1 && args[0] === "--include-prompt") &&
+      !(
+        args.length === 2 &&
+        args[0] === "--managed" &&
+        ["codex", "claude"].includes(args[1])
+      )
+    )
+      throw Error("Invalid hook options");
+
+    // Read the complete event before taking the worktree lock. Never echo
+    // parser diagnostics containing fragments of a private prompt.
+    let event: Parameters<Session["hook"]>[0];
+    try {
+      event = JSON.parse(readFileSync(0, "utf8"));
+    } catch {
+      throw Error("Invalid hook JSON on stdin.");
+    }
+    if (!(args[1] && event?.agent_id))
+      locked((s) => s.hook(event, args.includes("--include-prompt"), args[1]));
+    // Codex Stop expects a JSON response. An empty object permits stopping.
+    if (event?.hook_event_name === "Stop") console.log("{}");
+    return;
+  }
   if (cmd === "trace") return traceCli(locked, args);
   if (cmd === "demo" && args.includes("--trace"))
     traceCli(locked, ["--test", "node check.mjs"]);
@@ -349,22 +375,6 @@ Use --json for machine-readable results and --allow-sensitive only after review.
           "· Files unchanged.",
         );
       }
-      case "hook":
-        if (
-          args.length &&
-          !(args.length === 1 && args[0] === "--include-prompt") &&
-          !(
-            args.length === 2 &&
-            args[0] === "--managed" &&
-            ["codex", "claude"].includes(args[1])
-          )
-        )
-          throw Error("Invalid hook options");
-        return s.hook(
-          JSON.parse(readFileSync(0, "utf8")),
-          args.includes("--include-prompt"),
-          args[1],
-        );
       case "peek":
         return process.stdout.write(s.inspect());
       case "save": {

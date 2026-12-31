@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 
 const paths = {
@@ -36,7 +37,12 @@ export function hooks(dir: string, args: string[]) {
     throw Error(usage);
   const path = paths[agent];
   const original = read(path);
-  const config = JSON.parse(original ?? "{}");
+  let config: unknown;
+  try {
+    config = JSON.parse(original ?? "{}");
+  } catch {
+    throw Error("Invalid JSON in " + path + ". Settings unchanged.");
+  }
   if (!object(config) || (config.hooks !== undefined && !object(config.hooks)))
     throw Error("Invalid hook settings in " + path);
   config.hooks ??= {};
@@ -51,9 +57,7 @@ export function hooks(dir: string, args: string[]) {
       !rows.every((row) => object(row) && Array.isArray(row.hooks))
     )
       throw Error("Invalid " + event + " in " + path);
-    const owned = rows.findIndex(
-      (row) => JSON.stringify(row) === JSON.stringify(entry),
-    );
+    const owned = rows.findIndex((row) => isDeepStrictEqual(row, entry));
     if (owned >= 0) present++;
     if (action === "install" && owned < 0) {
       if (
